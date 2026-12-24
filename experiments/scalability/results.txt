@@ -1,0 +1,19 @@
+=== RUN   TestThesisScalability
+    thesis_scalability_test.go:51: devices=100 run=1 elapsed_ms=22.094 uplinks=600
+    thesis_scalability_test.go:51: devices=100 run=2 elapsed_ms=19.259 uplinks=600
+    thesis_scalability_test.go:51: devices=100 run=3 elapsed_ms=22.385 uplinks=600
+    thesis_scalability_test.go:51: devices=100 run=4 elapsed_ms=21.019 uplinks=600
+    thesis_scalability_test.go:51: devices=100 run=5 elapsed_ms=22.429 uplinks=600
+    thesis_scalability_test.go:51: devices=1000 run=1 elapsed_ms=212.848 uplinks=6000
+    thesis_scalability_test.go:51: devices=1000 run=2 elapsed_ms=194.099 uplinks=6000
+    thesis_scalability_test.go:51: devices=1000 run=3 elapsed_ms=197.259 uplinks=6000
+    thesis_scalability_test.go:51: devices=1000 run=4 elapsed_ms=193.597 uplinks=6000
+    thesis_scalability_test.go:51: devices=1000 run=5 elapsed_ms=184.079 uplinks=6000
+    thesis_scalability_test.go:51: devices=2000 run=1 elapsed_ms=367.725 uplinks=12000
+    thesis_scalability_test.go:51: devices=2000 run=2 elapsed_ms=362.691 uplinks=12000
+    thesis_scalability_test.go:51: devices=2000 run=3 elapsed_ms=349.497 uplinks=12000
+    thesis_scalability_test.go:51: devices=2000 run=4 elapsed_ms=369.622 uplinks=12000
+    thesis_scalability_test.go:51: devices=2000 run=5 elapsed_ms=363.615 uplinks=12000
+--- PASS: TestThesisScalability (3.15s)
+PASS
+ok  	github.com/Giuseppe-Compagnone/lwn-engine/internal/runtime	3.154s

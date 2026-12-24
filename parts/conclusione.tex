@@ -1,0 +1,12 @@
+\chapter*{Conclusioni e sviluppi futuri}
+\phantomsection
+\addcontentsline{toc}{chapter}{Conclusioni e sviluppi futuri}
+\markboth{\MakeUppercase{Conclusioni e sviluppi futuri}}{\MakeUppercase{Conclusioni e sviluppi futuri}}
+
+Questa tesi ha presentato la progettazione e lo sviluppo di LWN Simulator v2, una piattaforma per configurare reti LoRa e LoRaWAN, eseguire simulazioni e analizzarne gli esiti. Il lavoro riprende dal simulatore di UniCT-ARSLab la possibilità di rappresentare dispositivi e gateway e di interagire con un'infrastruttura di rete esterna. Il contributo della nuova versione consiste nel coordinare queste attività attraverso un motore a eventi discreti e una piattaforma che permette di organizzare le configurazioni in profili, osservare l'esecuzione e consultarne lo storico.
+
+Il motore collega la simulazione del canale radio alla gestione delle sessioni LoRaWAN. Può inoltre rappresentare traffico RAW LoRa e conservare i byte ricevuti per l'analisi. Per i payload applicativi LoRaWAN, il codec JavaScript permette di associare ai dati trasmessi un risultato leggibile nell'interfaccia. Il registro degli eventi rende possibile seguire le operazioni lungo questo percorso, dalla trasmissione all'esito radio e, quando previsto, alla decodifica applicativa.
+
+Le verifiche hanno combinato test automatici e prove di interoperabilità. Nel banco locale con ChirpStack, il confronto prima e dopo la correzione dei comandi MAC ha mostrato il passaggio da quattro a sei downlink applicativi consegnati su sei. Una prova distinta ha rilevato tutte e sei le conferme attese. L'esperimento con orologio manuale ha quantificato il costo di elaborazione del motore per uno scenario con un gateway virtuale e fino a 2\,000 dispositivi. In quella configurazione, l'elaborazione di 60 secondi simulati con 2\,000 nodi ha richiesto un tempo mediano di 364~ms.
+
+Un possibile sviluppo riguarda la stima delle condizioni radio per ciascun gateway, in modo da rappresentare esiti diversi per la stessa trasmissione quando i ricevitori si trovano in condizioni differenti. Un banco con dispositivi e gateway fisici consentirebbe di confrontare queste stime con misure sul campo e di verificare lo scambio in presenza di apparati reali. Sul piano delle prestazioni, prove con più gateway e traffico confermato potrebbero estendere la valutazione del motore. Misure dedicate al backend e ai client permetterebbero inoltre di quantificare l'effetto della persistenza e degli aggiornamenti in tempo reale durante esecuzioni prolungate.

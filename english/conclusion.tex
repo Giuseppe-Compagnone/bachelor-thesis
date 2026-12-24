@@ -1,0 +1,12 @@
+\chapter*{Conclusions and future work}
+\phantomsection
+\addcontentsline{toc}{chapter}{Conclusions and future work}
+\markboth{CONCLUSIONS AND FUTURE WORK}{CONCLUSIONS AND FUTURE WORK}
+
+This thesis presented the design and development of LWN Simulator v2, a platform for configuring LoRa and LoRaWAN networks, running simulations and analyzing outcomes. It builds on the UniCT-ARSLab simulator's support for modeling devices and gateways and interacting with external network infrastructure. The new version coordinates these activities through a discrete-event engine and a platform that organizes configurations into profiles, supports live monitoring and preserves run history.
+
+The engine links radio channel simulation to LoRaWAN session management. It can also model RAW LoRa traffic and retain received bytes for analysis. For LoRaWAN application payloads, a JavaScript codec associates transmitted data with a readable result in the interface. The event log traces operations from transmission through the radio outcome and, where applicable, application decoding.
+
+Verification combined automated tests and interoperability experiments. In the local ChirpStack testbed, four of the six application downlinks were delivered before the correction to MAC command handling. After the correction, all six were delivered. A separate test recorded all six expected acknowledgments. The manual clock experiment quantified engine processing cost with one virtual gateway and up to 2\,000 devices. With 2\,000 nodes, the median processing time for 60 simulated seconds was 364~ms.
+
+Future work could estimate radio conditions separately for each gateway, allowing the same transmission to produce different outcomes at receivers under different conditions. A testbed with physical devices and gateways would allow comparison with field measurements and verification of exchanges with real equipment. Performance experiments could extend to multiple gateways and confirmed traffic. Dedicated backend and client measurements could also quantify the effects of persistence and real-time updates during long runs.

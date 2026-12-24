@@ -1,0 +1,66 @@
+\DocumentMetadata{pdfstandard=A-2b,pdfversion=1.7,lang=it-IT}
+\documentclass[12pt,a4paper,openany,oneside]{book}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[italian]{babel}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage[font=small,labelfont=bf,tableposition=top]{caption}
+\usepackage[a4paper,bindingoffset=0.2in,left=3cm,right=3cm,top=3cm,bottom=3cm,footskip=.25in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{listings}
+\usepackage{courier}
+\usepackage{xcolor}
+\usepackage{setspace}
+\usepackage[hidelinks]{hyperref}
+\usepackage{bold-extra}
+
+\input{config/metadata}
+\title{\titoloTesi}
+\author{\autoreTesi}
+\date{\annoAccademico}
+\hypersetup{pdftitle={\titoloTesi},pdfauthor={\autoreTesi},pdfsubject={Relazione di laurea triennale in Informatica}}
+
+\lstset{basicstyle=\footnotesize\ttfamily,numbers=left,numberstyle=\tiny,numbersep=5pt,tabsize=4,breaklines=true,keywordstyle=\bfseries,stringstyle=\ttfamily,showspaces=false,showtabs=false,showstringspaces=false,xleftmargin=17pt,framexleftmargin=17pt,framexrightmargin=5pt,framexbottommargin=4pt}
+\addto\captionsitalian{\renewcommand{\lstlistingname}{Codice}}
+\setcounter{tocdepth}{3}
+\setcounter{secnumdepth}{3}
+
+% Conserva le intestazioni correnti e usa la stessa numerazione a piè di pagina dello stile plain.
+\makeatletter
+\newcommand*\ps@tesi{%
+  \ps@headings
+  \def\@oddhead{{\slshape\rightmark}\hfil}%
+  \def\@evenhead{\hfil{\slshape\leftmark}}%
+  \def\@oddfoot{\normalfont\hfil\thepage\hfil}%
+  \let\@evenfoot\@oddfoot
+}
+\makeatother
+
+\begin{document}
+\pagestyle{tesi}
+\input{parts/frontespizio}
+\bibliographystyle{unsrt}
+\newgeometry{left=4cm}
+\setstretch{1.5}
+\input{parts/abstract}
+\setstretch{1.0}
+\tableofcontents
+\setstretch{1.5}
+\input{parts/introduzione}
+\input{parts/capitolo1}
+\input{parts/capitolo2}
+\input{parts/capitolo3}
+\input{parts/capitolo4}
+\input{parts/capitolo5}
+\input{parts/conclusione}
+\input{parts/uso-ia}
+\clearpage
+\phantomsection
+\addcontentsline{toc}{chapter}{Bibliografia}
+% Riferimenti software iniziali, da integrare con fonti scientifiche verificate.
+\nocite{lwn-original,lwn-v2}
+\bibliography{bibliography}
+\end{document}

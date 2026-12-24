@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: "Please cite the original Italian thesis using the reference below."
+title: &title "LWN Simulator v2: progettazione e sviluppo di una piattaforma per la simulazione di reti LoRa e LoRaWAN"
+authors: &authors
+  - family-names: Compagnone
+    given-names: Giuseppe
+url: https://github.com/Giuseppe-Compagnone/bachelor-thesis
+preferred-citation:
+  type: thesis
+  title: *title
+  authors: *authors
+  year: 2026
+  thesis-type: "Bachelor's thesis"
+  institution:
+    name: Università degli Studi di Catania
+  url: https://github.com/Giuseppe-Compagnone/bachelor-thesis/blob/main/thesis/Thesis-IT.pdf

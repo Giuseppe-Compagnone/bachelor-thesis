@@ -1,0 +1,14 @@
+\chapter*{Introduction}
+\phantomsection
+\addcontentsline{toc}{chapter}{Introduction}
+\markboth{INTRODUCTION}{INTRODUCTION}
+
+Designing a LoRaWAN network involves choosing where to place gateways, how to configure devices and how often they transmit. Even a simple exchange such as a periodic measurement depends on radio conditions and protocol state. A device within gateway range may still have to complete activation before sending data. Simulation lets users vary these conditions and observe the events that determine communication outcomes.
+
+The starting point is LWN-Simulator, developed by UniCT-ARSLab to simulate LoRaWAN nodes and gateways and connect them to external infrastructure~\cite{lwn-original,santoro-lwn-simulator}. This thesis extends the project with an environment in which users can reuse network configurations, monitor individual runs and analyze their results. A particular goal is to trace a message through the recorded events and identify the stage at which an unexpected outcome arose.
+
+The work presented here covers the design and development of LWN Simulator v2~\cite{lwn-v2}. A discrete-event engine models network evolution. A backend coordinates runs, manages profiles and maintains a history of simulations. Users access the interface through a browser or desktop application. The engine handles both session-dependent LoRaWAN exchanges and RAW LoRa traffic, where the application defines the meaning of the bytes. A connection through Gateway Bridge also allows users to test communication procedures with an external network server.
+
+The evaluation combines automated tests, interoperability experiments with a local ChirpStack instance and measurements of engine processing time in progressively larger virtual scenarios. The first two activities check specific operations such as activation and message exchange. Engine measurements quantify processing costs under the stated experimental conditions. The ChirpStack tests use virtual gateways and focus on software interoperability.
+
+Chapter~\ref{chap:1} introduces LoRa and LoRaWAN. Chapter~\ref{chap:2} presents the original simulator, motivations and requirements for the new version. Chapter~\ref{chap:3} describes the platform architecture. Chapter~\ref{chap:4} examines the engine, radio model and message handling. Chapter~\ref{chap:5} presents the experimental methodology, results and limitations. The conclusions revisit the contribution and suggest future work.

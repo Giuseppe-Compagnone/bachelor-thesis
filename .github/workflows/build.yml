@@ -1,0 +1,42 @@
+name: Build thesis
+on:
+  workflow_dispatch:
+  push:
+    paths: &sources
+      - '**.tex'
+      - '**.bib'
+      - 'Images/**'
+      - 'Makefile'
+      - '.github/workflows/build.yml'
+  pull_request:
+    paths: *sources
+
+permissions:
+  contents: read
+
+jobs:
+  pdf:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install TeX Live
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends latexmk texlive-latex-extra texlive-lang-italian texlive-fonts-recommended texlive-pictures cm-super
+      - name: Compile both editions and check references
+        run: |
+          make all
+          test -s build/main.pdf && test -s build/english.pdf
+          if grep -Ei 'undefined (references|citations)|undefined on input line|multiply defined' build/{main,english}.log; then
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thesis-rebuild
+          path: |
+            build/main.pdf
+            build/english.pdf
+          if-no-files-found: error

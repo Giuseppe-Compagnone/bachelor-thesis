@@ -1,0 +1,7 @@
+\chapter*{Abstract}
+
+Studiare il comportamento di una rete LoRaWAN richiede di considerare sia le condizioni di ricezione radio sia lo stato dei dispositivi e del protocollo. La simulazione consente di variare la configurazione della rete e osservare gli eventi che determinano l'esito delle comunicazioni.
+
+Questa tesi presenta la progettazione e lo sviluppo di LWN Simulator v2, evoluzione del simulatore sviluppato da UniCT-ARSLab. La piattaforma permette di configurare reti, seguirne l'esecuzione e consultare lo storico degli eventi. Il motore a eventi discreti rappresenta il traffico LoRaWAN e RAW LoRa, l'occupazione del canale e gli effetti delle collisioni. Tramite Gateway Bridge, i gateway virtuali possono scambiare messaggi con un server di rete esterno.
+
+La valutazione comprende test automatici, prove di interoperabilità e misure delle prestazioni del motore. Nel banco locale con ChirpStack, dopo la correzione della gestione dei comandi MAC, sono stati consegnati sei downlink applicativi su sei, rispetto ai quattro della prova iniziale. In una prova separata con orologio manuale, un gateway virtuale e 2\,000 dispositivi, il motore ha elaborato 60 secondi simulati in un tempo mediano di 364~ms. I risultati riguardano l'interoperabilità software e il tempo di elaborazione del motore nelle configurazioni sperimentate.\par

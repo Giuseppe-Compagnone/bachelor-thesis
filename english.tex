@@ -1,0 +1,72 @@
+\DocumentMetadata{pdfstandard=A-2b,pdfversion=1.7,lang=en-US}
+\documentclass[12pt,a4paper,openany,oneside]{book}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[american]{babel}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage[font=small,labelfont=bf,tableposition=top]{caption}
+\usepackage[a4paper,bindingoffset=0.2in,left=3cm,right=3cm,top=3cm,bottom=3cm,footskip=.25in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{listings}
+\usepackage{courier}
+\usepackage{xcolor}
+\usepackage{setspace}
+\usepackage[hidelinks]{hyperref}
+\usepackage{bold-extra}
+
+\input{english/metadata}
+\title{\titoloTesi}
+\author{\autoreTesi}
+\date{\annoAccademico}
+\hypersetup{pdftitle={\titoloTesi},pdfauthor={\autoreTesi},pdfsubject={Bachelor’s thesis in Computer Science (unofficial English translation)}}
+
+\lstset{basicstyle=\footnotesize\ttfamily,numbers=left,numberstyle=\tiny,numbersep=5pt,tabsize=4,breaklines=true,keywordstyle=\bfseries,stringstyle=\ttfamily,showspaces=false,showtabs=false,showstringspaces=false,xleftmargin=17pt,framexleftmargin=17pt,framexrightmargin=5pt,framexbottommargin=4pt}
+\addto\captionsamerican{\renewcommand{\lstlistingname}{Listing}}
+\setcounter{tocdepth}{3}
+\setcounter{secnumdepth}{3}
+
+\makeatletter
+\newcommand*\ps@tesi{%
+  \ps@headings
+  \def\@oddhead{{\slshape\rightmark}\hfil}%
+  \def\@evenhead{\hfil{\slshape\leftmark}}%
+  \def\@oddfoot{\normalfont\hfil\thepage\hfil}%
+  \let\@evenfoot\@oddfoot
+}
+\makeatother
+
+\begin{document}
+\pagestyle{tesi}
+\setlength{\emergencystretch}{2em}
+\input{english/cover}
+\bibliographystyle{unsrt}
+\newgeometry{left=4cm}
+\setstretch{1.5}
+\input{english/abstract}
+\par
+\begingroup
+  \setstretch{1.0}
+  \small
+  \tableofcontents
+  \clearpage
+\endgroup
+\input{english/introduction}
+\input{english/chapter1}
+\input{english/chapter2}
+\input{english/chapter3}
+\input{english/chapter4}
+\input{english/chapter5}
+\input{english/conclusion}
+\input{english/ai-use}
+\clearpage
+\phantomsection
+\addcontentsline{toc}{chapter}{Bibliography}
+\nocite{lwn-original,lwn-v2}
+\begingroup
+\raggedright
+\bibliography{bibliography}
+\endgroup
+\end{document}

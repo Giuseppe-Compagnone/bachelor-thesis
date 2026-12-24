@@ -1,0 +1,147 @@
+\chapter{Verifica e valutazione sperimentale}
+\label{chap:5}
+La verifica del simulatore parte dalle operazioni che un utente deve poter completare, dalla configurazione della rete all'analisi dei risultati. Alcuni comportamenti si possono osservare direttamente nel motore, come l'apertura di una finestra di ricezione. Altri richiedono di seguire la stessa operazione attraverso più componenti, ad esempio dal comando impartito nell'interfaccia fino alla registrazione dell'esito nello storico. Il capitolo presenta l'ambiente di prova, i test automatici, gli scenari funzionali e le prove con ChirpStack. Esamina inoltre i criteri per interpretare il comportamento del simulatore al crescere del carico.
+
+\section{Obiettivi e metodologia di valutazione}
+
+Il primo obiettivo è verificare che le operazioni producano gli effetti attesi. Per ciascuno scenario si identificano le condizioni iniziali, l'azione eseguita e gli esiti osservabili. Nelle prove del motore, l'orologio manuale permette di controllare l'ordine e gli istanti degli eventi. A livello applicativo, le verifiche riguardano anche lo stato restituito dal backend, i dati conservati e gli effetti visibili nell'interfaccia. Si considerano sia percorsi validi sia condizioni di errore, come l'avvio di una seconda simulazione sulla stessa istanza.
+
+Il secondo obiettivo è verificare lo scambio con un server di rete esterno. Le prove con ChirpStack seguono i messaggi attraverso il simulatore e il server di rete, usando il Gateway Bridge per collegare i due ambienti. Per esempio, la verifica di un downlink applicativo si basa sul riscontro dell'accodamento sul server e sull'evento di ricezione nel simulatore. L'eventuale conferma prevista dal protocollo costituisce un riscontro ulteriore. Il tratto radio è simulato, quindi le osservazioni riguardano l'interoperabilità software del banco di prova.
+
+Il terzo obiettivo riguarda l'effetto del carico. Per confrontare le esecuzioni occorre registrare la configurazione della rete, la durata, il seed e le caratteristiche dell'ambiente. La quota di uplink riusciti descrive l'esito delle comunicazioni nel modello radio, mentre il tempo di esecuzione e l'impiego di risorse descrivono il costo della simulazione sulla macchina ospitante. Interpretare queste grandezze separatamente permette di distinguere gli effetti del traffico simulato dalle prestazioni del software.
+
+\section{Ambiente, configurazioni e metriche}
+
+Nelle prove interne il motore viene inizializzato con dispositivi e gateway definiti nello scenario di test. L'orologio manuale consente di raggiungere istanti simulati specifici, mentre uno stato iniziale noto permette di controllare gli effetti delle operazioni sui dispositivi e sulle sessioni. Le prove dell'interfaccia eseguono i percorsi utente in un browser tramite Playwright. La configurazione della suite comprende Chromium e consente di estendere l'esecuzione a Firefox e WebKit~\cite{lwn-v2}.
+
+Per l'interoperabilità è stata utilizzata un'istanza locale di ChirpStack 4.19.2, con piano regionale EU868 e dispositivi configurati per LoRaWAN 1.0.3. Lo scenario principale comprende tre dispositivi OTAA e tre ABP, di classe A o C, e tre gateway virtuali collegati mediante ChirpStack Gateway Bridge. Il backend è stato compilato dai sorgenti e avviato con un archivio temporaneo. La simulazione procede a velocità reale per coordinarsi con i sistemi esterni. Gli eventi del simulatore vengono confrontati con le osservazioni sul server, tra cui i messaggi ricevuti via MQTT. Le impostazioni e le operazioni di questo banco di prova sono approfondite nella sezione dedicata all'interoperabilità.
+
+Per le prove funzionali, le osservazioni comprendono lo stato della sessione, la sequenza degli eventi e, quando pertinente, la corrispondenza tra i byte inviati e quelli ricevuti. Nelle esecuzioni con traffico LoRaWAN, il completamento di un'attivazione OTAA è osservato attraverso la creazione della sessione e il successivo scambio di dati. Per un downlink confermato, si distingue l'evento di ricezione del messaggio dal riscontro della conferma presso il server.
+
+Tra gli indicatori aggregati, la quota di uplink riusciti è il rapporto tra i contatori di uplink riusciti e totali del motore. Il numero delle ricezioni ai gateway rappresenta un'osservazione diversa, poiché uno stesso uplink può raggiungerne più di uno. Al valore del rapporto va quindi associato il numero totale di uplink osservati. Per valutare il carico di esecuzione, il riferimento è invece il tempo trascorso sulla macchina ospitante, da confrontare su scenari di durata simulata nota insieme alle eventuali misure di CPU e memoria. Le misure sono confrontabili quando si riportano configurazione, condizioni di esecuzione e unità di misura.
+
+\section{Suite di test automatizzati}
+
+La suite verifica il simulatore a più livelli. I test del motore controllano gli esiti del modello e delle operazioni di protocollo. Quelli del backend verificano il coordinamento delle richieste, il salvataggio dei dati e la distribuzione degli aggiornamenti. I test dell'interfaccia osservano ciò che accade quando l'utente interagisce con l'applicazione. Il flusso di integrazione continua esegue queste suite sulle proposte di modifica e raccoglie dati di copertura del codice. La copertura indica quali istruzioni sono state esercitate e va letta insieme ai comportamenti verificati dai test~\cite{lwn-v2}.
+
+\subsection{Test dell'engine e del backend}
+
+I test del motore usano scenari controllati per verificare lo stato risultante e gli eventi emessi. Per esempio, per ottenere una collisione si predispongono trasmissioni sovrapposte con parametri radio compatibili e un gateway comune. Il test verifica che il motore registri la collisione e la relativa perdita. Si verificano anche le transizioni previste dal ciclo di vita e il rifiuto di comandi incompatibili con lo stato corrente.
+
+Una parte della suite esercita gli adattatori tramite socket UDP e controparti di test. Queste prove controllano lo scambio dei datagrammi, lo smistamento dei pacchetti a più gateway e il ripristino della comunicazione dopo un timeout. La controparte controllata permette di riprodurre anche risposte anomale e messaggi incompleti. Le prove con un server di rete ChirpStack sono trattate separatamente nella sezione dedicata all'interoperabilità.
+
+Per il backend, un caso significativo riguarda l'avvio contemporaneo di due simulazioni su profili differenti. Il test verifica che una sola richiesta acquisisca il controllo dell'esecuzione. Altri casi verificano l'importazione di un archivio come nuovo profilo, il rifiuto di archivi non validi e la pubblicazione di notifiche in seguito alla modifica di dispositivi e gateway~\cite{lwn-v2}.
+
+\subsection{Test dell'interfaccia e percorsi utente}
+
+La suite frontend comprende test di componenti e servizi condivisi e percorsi utente eseguiti in browser con Playwright. I percorsi attraversano le schermate come farebbe un utente. Nello scenario di modifica di un dispositivo, ad esempio, il test apre una configurazione esistente, verifica che i campi dipendenti di ricezione e le coordinate siano caricati e controlla il salvataggio delle modifiche nei casi dedicati. Sono inoltre esercitate la creazione di dispositivi OTAA e ABP nelle classi A, B e C e la configurazione dell'indirizzo di un gateway di tipo \emph{Real}.
+
+I percorsi Playwright utilizzano un backend simulato per controllare le risposte ricevute dall'interfaccia. Questa impostazione permette di verificare anche reazioni a errori riproducibili, come il mancato caricamento della configurazione del bridge. Il flusso di integrazione continua esegue la suite su Chromium, Firefox e WebKit. Gli esiti di queste prove riguardano il comportamento della UI nelle condizioni predisposte dal test. Le prove del backend e del trasporto completano la verifica degli scambi effettivi~\cite{lwn-v2}.
+
+\section{Scenari funzionali e gestione degli errori}
+
+Gli scenari seguenti esaminano i passaggi in cui un messaggio può essere accettato, ritrasmesso o scartato. Per ogni caso, la verifica associa gli eventi osservati a uno stato del dispositivo o a un risultato applicativo. Ciò consente di individuare la fase in cui si è prodotto l'esito~\cite{lwn-v2}.
+
+\subsection{Attivazione, traffico LoRaWAN e sessioni}
+
+Nello scenario di attivazione OTAA interna, un dispositivo avvia la procedura di join in presenza di un gateway virtuale raggiungibile. La prova attende che il motore registri la ricezione della richiesta e l'accettazione in RX1. Verifica poi che il dispositivo risulti attivato e che, al successivo intervallo di invio, venga trasmesso un uplink con contatore di trama pari a uno. La sequenza verifica sia il passaggio allo stato operativo sia la possibilità di usare la sessione appena creata.
+
+Uno scenario complementare usa un dispositivo ABP configurato per inviare un uplink confermato, in assenza di gateway. Il motore apre le finestre RX1 e RX2 e, allo scadere dell'attesa, programma un nuovo tentativo. La configurazione della prova consente due ritrasmissioni. Esauriti i tentativi, il test verifica che il messaggio risulti perso e che le metriche riportino un solo uplink complessivo, due ritrasmissioni e nessun uplink riuscito. I contatori consentono così di verificare che il motore tratti i tentativi come parte dello stesso scambio~\cite{lwn-v2}.
+
+\subsection{RAW LoRa, codec e casi limite}
+
+Una prova di integrazione usa un peer UDP locale per consegnare al motore una trama LoRaWAN valida e verificarne l'elaborazione fino all'evento applicativo. Il payload applicativo decifrato contiene due byte, di valore decimale 21 e 50. Il codec restituisce questi valori come misure e ne calcola la somma, pari a 71. Il test verifica i tre valori nell'evento prodotto dal simulatore.
+
+Nella stessa prova, una trama con MIC alterato viene scartata senza produrre dati decodificati. Un successivo pacchetto con una sequenza di byte che il classificatore riconosce come RAW LoRa viene registrato mantenendo il contenuto originale. Un test separato verifica che la modalità RAW LoRa esplicita mantenga i byte anche quando presentano la struttura di una trama LoRaWAN.
+
+I test del codec coprono inoltre le eccezioni sollevate dallo script, i risultati con un tipo inatteso e il superamento del tempo consentito. Ad esempio, uno script contenente un ciclo infinito viene interrotto e la prova verifica che il decoder restituisca un errore di timeout. Insieme alla prova sul MIC, questi casi distinguono gli errori che impediscono al messaggio di raggiungere il codec da quelli che si verificano durante la decodifica applicativa~\cite{lwn-v2}.
+
+\section{Interoperabilità con ChirpStack}
+
+Le prove con ChirpStack valutano lo scambio di messaggi tra il simulatore e un server di rete esterno. L'osservazione da entrambi i lati del collegamento permette di ricostruire il percorso di una trama e di localizzare il punto in cui una procedura si interrompe.
+
+\subsection{Banco di prova e configurazione}
+
+Il banco locale utilizza ChirpStack 4.19.2, ChirpStack Gateway Bridge e un broker MQTT. I tre gateway virtuali del simulatore inoltrano i pacchetti al bridge via Semtech UDP. I dispositivi sono configurati in EU868 con LoRaWAN 1.0.3. Il gruppo principale comprende tre nodi OTAA e tre ABP, distribuiti tra le classi A e C. Un ulteriore nodo con chiave di attivazione errata è riservato alla prova di rifiuto. L'archivio del simulatore è dedicato al test. La propagazione dei segnali e la ricezione radio sono rappresentate dal motore.
+
+L'API di ChirpStack è usata per accodare i downlink. I messaggi pubblicati tramite MQTT permettono di verificare gli uplink e le conferme dei downlink. Dal lato simulatore, gli eventi permettono di verificare la ricezione dei messaggi e l'evoluzione delle sessioni.
+
+La Figura~\ref{fig:banco-downlink} individua i punti in cui si osservano la consegna di un downlink confermato e il successivo riscontro del dispositivo.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[x=1.19cm,>=Stealth,font=\small,
+    blocco/.style={draw,rounded corners=2pt,align=center,inner sep=5pt},
+    nota/.style={font=\footnotesize,fill=white,inner sep=2pt}]
+
+    \foreach \x/\nome in {0/Dispositivo,3/Gateway virtuale,6/Gateway Bridge,9/ChirpStack}{
+      \node[font=\small\bfseries] at (\x,0) {\nome};
+      \draw[densely dashed,gray] (\x,-.35) -- (\x,-5.7);
+    }
+    \foreach \a/\b/\y/\msg in {9/6/-.9/Comando MQTT,6/3/-1.7/\texttt{PULL\_RESP},3/0/-2.5/Downlink simulato,0/3/-3.65/Uplink con ACK,3/6/-4.45/\texttt{PUSH\_DATA},6/9/-5.25/Evento MQTT}{
+      \draw[->,semithick] (\a,\y) -- node[above,nota]{\msg} (\b,\y);
+    }
+  \end{tikzpicture}
+  \caption{Downlink confermato nel banco locale. Il tempo scorre dall'alto verso il basso. Lo storico del simulatore documenta la ricezione al dispositivo. ChirpStack associa la conferma al messaggio accodato e la rende osservabile via MQTT. Sono mostrati i passaggi principali di una consegna attraverso un gateway. Elaborazione propria.}
+  \label{fig:banco-downlink}
+\end{figure}
+
+\subsection{Uplink, downlink e gestione dei comandi MAC}
+
+I tre nodi OTAA hanno completato il join e i sei nodi del gruppo principale hanno prodotto uplink applicativi. I messaggi MQTT hanno consentito di verificare il contenuto e la porta applicativa. Per il nodo con chiave errata, il rifiuto osservato sul server è risultato coerente con la mancata attivazione nel simulatore.
+
+Nella prima esecuzione sono stati consegnati quattro dei sei downlink applicativi attesi. Per i due nodi ABP di classe A il messaggio è rimasto nella coda di ChirpStack. Nei log il server continuava a inviare il comando \emph{NewChannelReq}. L'analisi del percorso di ricezione ha mostrato che il simulatore decifrava le trame esterne, mentre la gestione dei comandi MAC presenti nelle opzioni della trama o nel payload su porta zero era incompleta. Di conseguenza, il server restava in attesa delle risposte previste dalla negoziazione.
+
+La correzione ha esteso il trattamento di quei comandi e la generazione delle risposte negli uplink successivi. Nella nuova prova ChirpStack ha registrato le risposte ai comandi di configurazione e tutti e sei i downlink applicativi sono stati consegnati. Una prova successiva di downlink confermati ha associato le conferme osservate via MQTT ai messaggi accodati e ha rilevato sei riscontri su sei, come mostra la Tabella~\ref{tab:esiti-chirpstack}.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Esiti osservati nelle prove di discesa con ChirpStack.}
+  \label{tab:esiti-chirpstack}
+  \begin{tabular}{@{}p{0.29\linewidth}p{0.48\linewidth}r@{}}
+    \hline
+    \textbf{Prova} & \textbf{Esito osservato} & \textbf{Riscontri} \\
+    \hline
+    Prima della correzione & Downlink applicativi consegnati & 4 su 6 \\
+    Dopo la correzione & Downlink applicativi consegnati & 6 su 6 \\
+    Downlink confermati & Conferme osservate sul server & 6 su 6 \\
+    \hline
+  \end{tabular}
+\end{table}
+
+\subsection{Interruzioni e ripresa della comunicazione}
+
+Per verificare la ripresa del collegamento, il Gateway Bridge è stato arrestato durante l'esecuzione e poi riavviato. Il simulatore ha rilevato l'interruzione, i tre gateway virtuali si sono ricollegati e ChirpStack ha ricevuto nuovamente uplink da tutti e sei i dispositivi del gruppo principale. In una prova distinta, il riavvio del backend ha consentito di osservare il ripristino delle sei sessioni. Le due prove documentano rispettivamente il recupero del trasporto e il recupero dello stato operativo nel banco locale.
+
+\section{Scalabilità e prestazioni}
+
+Per osservare come varia il costo di elaborazione del motore al crescere del numero di dispositivi, è stata condotta una prova locale su un processore AMD Ryzen 7 7735HS, con Linux su architettura amd64 e Go 1.26.5. I tre scenari comprendono rispettivamente 100, 1\,000 e 2\,000 dispositivi ABP di classe A, entro la portata di un solo gateway virtuale. Ogni dispositivo invia un uplink non confermato con un payload di quattro byte ogni dieci secondi. Il piano regionale è EU868, l'ADR è disattivato e il seed è fissato a 42.
+
+Ogni scenario è stato ripetuto cinque volte, inizializzando ogni volta una nuova istanza del motore. L'orologio manuale è stato portato a 60 secondi simulati e si è misurato il tempo trascorso sul computer fino all'elaborazione di un evento di controllo programmato a quel termine. L'inizializzazione e l'arresto del motore sono esclusi dall'intervallo misurato. La Tabella~\ref{tab:scalabilita-motore} riporta la mediana e gli estremi delle misure, arrotondati al millisecondo.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Tempo di elaborazione del motore per 60 secondi simulati.}
+  \label{tab:scalabilita-motore}
+  \begin{tabular}{@{}rrrr@{}}
+    \hline
+    \textbf{Dispositivi} & \textbf{Uplink conteggiati} & \textbf{Mediana (ms)} & \textbf{Min--max (ms)} \\
+    \hline
+    100    & 600     & 22  & 19--22 \\
+    1\,000 & 6\,000  & 194 & 184--213 \\
+    2\,000 & 12\,000 & 364 & 349--370 \\
+    \hline
+  \end{tabular}
+\end{table}
+
+Nel passaggio da 1\,000 a 2\,000 dispositivi, il numero di uplink elaborati raddoppia e il tempo mediano aumenta da circa 194 a 364~ms. Il conteggio è il valore del contatore degli uplink del motore al raggiungimento dell'evento di controllo. Include anche i messaggi persi e quelli la cui trasmissione è ancora in corso. I tempi riguardano il motore con orologio manuale, un singolo gateway e la configurazione indicata. La misura esclude la persistenza del backend, l'aggiornamento dell'interfaccia e il trasporto esterno. L'andamento osservato descrive quindi il costo di elaborazione in questo scenario, che è una delle componenti delle prestazioni della piattaforma.
+
+\section{Discussione dei risultati e limiti}
+
+Le prove funzionali hanno permesso di seguire le operazioni attraverso lo stato del motore e gli eventi registrati. Nel caso OTAA, la ricezione di un uplink dopo il join mostra che la sessione appena creata può essere utilizzata. Il caso dell'uplink confermato senza risposta mostra invece come il motore esaurisca i tentativi e registri l'esito finale. I test sul traffico RAW LoRa e sul codec consentono inoltre di individuare se l'elaborazione si arresta durante la classificazione della trama, la verifica di integrità o la decodifica applicativa.
+
+Il banco con ChirpStack ha fatto emergere una dipendenza tra la configurazione dei canali e la consegna dei downlink. Il confronto tra le due esecuzioni, sintetizzato nella Tabella~\ref{tab:esiti-chirpstack}, mostra che dopo l'introduzione delle risposte ai comandi MAC i due nodi ABP di classe A hanno ricevuto i messaggi rimasti in coda nella prova precedente. Questo risultato riguarda le configurazioni EU868 e LoRaWAN 1.0.3 utilizzate con il server locale. Le prove di interruzione documentano anche la ripresa dello scambio dopo il riavvio del bridge e il ripristino delle sessioni dopo il riavvio del backend.
+
+Le misure riportate nella Tabella~\ref{tab:scalabilita-motore} mostrano come cambia il tempo di elaborazione del motore quando cresce il numero di dispositivi e il resto della configurazione è mantenuto costante. Il carico sperimentato comprende una sola topologia di base, un solo gateway e traffico periodico non confermato. Il costo del salvataggio dei log e degli aggiornamenti ai client, così come il comportamento in presenza di più gateway o di traffico confermato, richiedono misure dedicate.
+
+Anche le conclusioni sulla qualità radio dipendono dal modello. La propagazione è stimata in spazio libero e il motore usa un esito di ricezione comune per i gateway candidati. Per valutare la corrispondenza con un'installazione fisica servirebbero misure sul campo e un confronto con gli esiti simulati a parità di scenario. Le evidenze raccolte permettono quindi di valutare la piattaforma come strumento per riprodurre e osservare le procedure studiate, entro le condizioni dei banchi di prova descritti.

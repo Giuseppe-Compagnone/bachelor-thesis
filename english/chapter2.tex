@@ -1,0 +1,89 @@
+\chapter{Problem statement and objectives}
+\label{chap:2}
+Simulation makes it possible to observe LoRaWAN behavior in configurable scenarios within the assumptions and limits of a model. As the previous chapter showed, analysis must account for radio transmission, device configuration, gateway roles and communication procedures. A usable simulator must also let users define scenarios, control execution and interpret results.
+
+This thesis builds on LWN-Simulator, developed by UniCT-ARSLab~\cite{lwn-original}, and presents its evolution into LWN Simulator v2~\cite{lwn-v2}. The work addresses the need for a platform where users can configure a network, follow its evolution and analyze events during a simulation, including interactions with external systems.
+
+This chapter introduces the original simulator and the motivations behind the new version. It defines requirements, use cases, design constraints and the scope of my contribution. It closes with evaluation criteria. Subsequent chapters examine the architecture, engine and experiments.
+
+\section{The original LWN Simulator}
+
+UniCT-ARSLab developed LWN-Simulator to simulate LoRaWAN devices and gateways and support interaction through a web interface. Corrado Santoro and Federico Fausto Santoro presented the work at WETICE 2023~\cite{santoro-lwn-simulator}. The project repository provides the source code and instructions for running it~\cite{lwn-original}.
+
+Users define nodes and gateways, observe their behavior as they communicate with a LoRaWAN infrastructure and interact with the scenario through a web interface while it runs. Connecting an external infrastructure such as ChirpStack enables simulated devices to exchange messages with a network server. The external server and simulated gateways play the distinct roles described in Chapter~\ref{chap:1}.
+
+The documentation organizes simulation around devices, a \emph{forwarder} and gateways. Devices represent network nodes and generate traffic according to settings that include payload and transmission interval. The project implements LoRaWAN features such as activation, MAC commands and ADR. Its documentation describes support for Classes A and C and partial support for Class B~\cite{lwn-original}.
+
+The forwarder mediates between simulated devices and gateways. In the original code it maintains communication information and compares device-to-gateway distance against the configured range. For uplinks it also prepares a structure containing the frame and reception information for forwarding. This models the radio path without physically measuring the signal~\cite{lwn-original}.
+
+The project distinguishes \emph{virtual} and \emph{real} gateways. According to the documentation, a virtual gateway can communicate with an external Gateway Bridge. For a real gateway, the simulator forwards UDP datagrams to a gateway on the network. This distinction concerns how the simulator represents and connects gateways. A software connection alone cannot establish that physical radio equipment transmitted a signal~\cite{lwn-original}.
+
+In 2025, Russo and colleagues described a further evolution of LWN-Simulator for IoT experiments~\cite{russo-lwn-picom}. Their work documents headless execution, an API for changing node parameters during experiments, support for LoRaWAN and RAW LoRa, and scenarios where simulated nodes interact with real gateways. These capabilities form part of the background to this thesis.
+
+\section{Motivation for a new version}
+
+The original project provides a basis for configuring devices and gateways and experimenting with a LoRaWAN network. The new version aims to expand analytical capabilities and simplify management of different scenarios while retaining connectivity to external infrastructure~\cite{lwn-original}.
+
+The first motivation concerns the radio link. The original forwarder compares distance against the device's configured range and supplies constant RSSI and SNR values in reception data~\cite{lwn-original}. This gives a reachability criterion, but the values cannot show changes in estimated signal quality as the scenario varies. One goal of version 2 is to extend the model to account for propagation, airtime and overlapping transmissions. Even a more detailed model rests on assumptions and cannot replace field measurements.
+
+A second need concerns experimental control and comparison. Users need to identify the events involving a device or gateway and retain results alongside the scenario configuration. The new version organizes run history and facilitates event inspection. Simulated time and a configurable seed support repeatable comparisons under controlled conditions, subject to randomness in the model and the behavior of external components.
+
+A demonstration and an interoperability test may require independent networks. Profiles preserve separate devices, gateways and settings so users can reuse each scenario. The interface must also update during execution. The original project already supported real-time interaction. Version 2 extends this to sharing updates among several clients connected to one backend.
+
+Mixed-traffic experiments require visibility into how the simulator processes received bytes. A packet may carry application-defined data or a LoRaWAN frame. Even a recognizable frame may fail protocol checks. Version 2 aims to expose these steps in internal scenarios and tests involving an external network server.
+
+As the system grows, separating responsibilities and verifying software become increasingly important. Keeping the simulation model, data management and interface distinct makes it easier to analyze behavior and develop components independently. Automated and interoperability tests are needed to establish how the implemented features behave and identify errors.
+
+These motivations guide the requirements and use cases that follow. The chapters on the platform, engine and evaluation discuss implementation choices and test results separately.
+
+\section{Functional requirements and use cases}
+
+The preceding needs translate into behaviors the platform must offer users. The following requirements define the scope of the work. Chapter~\ref{chap:5} evaluates how well the implementation meets them.
+
+\begin{enumerate}
+\item \textbf{Network configuration.} Users must be able to create, edit and delete devices and gateways and set identifiers, locations and communication parameters. The platform must distinguish virtual gateways from connections to external gateways.
+\item \textbf{Profiles.} Users must be able to create and select independent profiles with separate configurations and simulation histories, rename or delete them, and export or import them. Each imported copy must receive a new identifier.
+\item \textbf{Simulation control.} Users must be able to start, pause, resume and stop a simulation and set its speed and seed. Each backend instance may have only one active simulation at a time across all profiles and clients.
+\item \textbf{Simulated communication.} The model must represent devices, gateways and communication events for supported LoRaWAN procedures and RAW LoRa traffic. Users must be able to generate traffic, observe outcomes and distinguish radio data from any interpretation as a LoRaWAN frame.
+\item \textbf{Interaction during execution.} The platform must support controlled changes such as enabling or disabling a device and modifying its payload where permitted. Configuration changes must respect the current simulation state.
+\item \textbf{Monitoring and history.} The interface must show state, events and available metrics, provide access to recorded runs and events associated with devices and gateways, and allow log export for one or more runs.
+\item \textbf{Interoperability and shared access.} Users must be able to configure supported connections to external gateways and services such as a Gateway Bridge connected to a network server. Clients sharing a backend must receive updates when shared data or simulation state changes.
+\end{enumerate}
+
+In the first use case, a user prepares a virtual scenario by creating a profile and configuring devices and gateways, then starts the simulation and monitors its progress. Afterward, the user reviews events for that run and compares results with another configuration. Reusing the seed supports controlled experiments without assuming deterministic behavior from external services.
+
+In the interoperability case, the user first sets up a network server and credentials separately, then configures devices, gateways and the bridge connection in the simulator and monitors activation and message exchange. The simulator is one component of the testbed. External server configuration remains independent of simulator profiles.
+
+A third use case concerns traffic and fault analysis. During a simulation, the user can generate a message, change device status and inspect the consequences in the event log. A user-configured JavaScript codec can interpret application payloads within the supported feature set. Decoding and radio transmission have separate outcomes.
+
+These cases describe expected behavior from the user's perspective. The next section examines design constraints. Later chapters discuss implementation and verification of individual behaviors~\cite{lwn-v2}.
+
+\section{Design requirements and constraints}
+
+Interactive runs and automated tests require the same network model. The engine must therefore operate independently of the interface. The backend coordinates access to configurations, simulations and results, while clients present this information. This separation supports both browser and desktop use and controlled engine tests~\cite{lwn-v2}.
+
+Clients sharing a backend need a common source of execution state. The backend must validate commands against that state even when requests arrive concurrently. The limit of one active simulation per backend instance also applies while a simulation is paused. Each profile must retain its data and history so that switching profiles preserves the association between past runs and their scenarios.
+
+Repeatable internal tests require control over initial conditions and simulated time. The seed fixes the pseudorandom sequence. Comparing two runs also requires control over the initial configuration and the order of operations. A controllable clock makes it possible to check timed sequences such as receive windows. External systems connected through a bridge or UDP gateway also determine exchange timing. These runs use real time (\(1\times\)) to keep simulation time aligned with network traffic~\cite{lwn-v2}.
+
+The radio model must capture relevant effects such as channel occupancy and overlapping transmissions. Coverage and signal estimates depend on propagation and reception assumptions. Protocol modeling likewise covers only the LoRaWAN procedures studied here. Chapter~\ref{chap:4} describes these choices and Chapter~\ref{chap:5} examines their implications for interpreting the tests.
+
+\section{Personal contribution and scope}
+
+LWN Simulator v2 builds on UniCT-ARSLab's approach to configuring LoRaWAN devices and gateways, interacting over the web and connecting to external infrastructure~\cite{lwn-original}. My contribution was to design and implement a new platform and simulation engine around these use cases. The resulting version is available in the project repository~\cite{lwn-v2}.
+
+I introduced discrete-event processing with a common mechanism for scheduling transmissions, receive windows and other protocol events. Control over simulated time lets automated tests replay event sequences. The radio model estimates reception conditions and accounts for transmission duration and overlap when determining outcomes. For mixed traffic, I implemented the automatic path that classifies received bytes and passes recognized LoRaWAN frames through protocol checks. Separate tests verified preservation of raw bytes, rejection of a frame with an invalid integrity code and decoding of a valid uplink payload. The event history records each outcome.
+
+I integrated the engine with a backend that manages configurations and stores simulation history. Profiles allow independent configurations to be reused. Users can reconstruct events after a run ends. The web and desktop interfaces provide these operations and show live simulation state. Clients sharing a backend receive updates to shared state.
+
+I also prepared automated tests and interoperability scenarios. Automated tests cover engine behavior, backend coordination and the main user workflows. ChirpStack tests examine exchanges between the simulator and an external network server. Radio evaluation is confined to the model. Simulated gateways allow software interoperability to be studied under testbed conditions.
+
+\section{Verification and evaluation criteria}
+
+Evaluation addresses functional correctness, interoperability with a network server and behavior under increasing load. Each test specifies initial conditions, actions and observable outcomes. For example, an OTAA scenario requires successful activation followed by reception of an application uplink.
+
+Automated engine tests check event sequences, state transitions and timing, including receive windows. Backend and interface tests also check persistent data and the state users see. If two clients attempt simultaneous starts, the backend must accept at most one request, and both clients must be able to observe the resulting state. Error cases check rejection of requests incompatible with the current state.
+
+Interoperability tests use a ChirpStack instance and virtual gateways connected through Gateway Bridge. Simulator and server events trace the same exchange from both sides. A downlink test checks whether a message queued on the server reaches the simulated device and, when requested, whether the acknowledgment reaches the server. These observations characterize the software link in the tested configurations.
+
+Load comparisons vary network size or transmission frequency while keeping other conditions comparable. The success rate describes simulated network behavior. It requires an explicit counting rule, particularly when several gateways receive one uplink. Execution time and resource use describe the cost to the host. Interpreting a comparison requires the network configuration, seed, test duration and execution environment. Chapter~\ref{chap:5} presents the scenarios, measurements and limitations.

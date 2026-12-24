@@ -1,0 +1,14 @@
+\chapter*{Introduzione}
+\phantomsection
+\addcontentsline{toc}{chapter}{Introduzione}
+\markboth{\MakeUppercase{Introduzione}}{\MakeUppercase{Introduzione}}
+
+La progettazione di una rete LoRaWAN richiede di prendere decisioni sulla posizione dei gateway, sulla configurazione dei dispositivi e sulla frequenza con cui trasmettono. Anche uno scambio semplice, come l'invio periodico di una misura, dipende sia dalle condizioni radio sia dallo stato del protocollo. Un dispositivo può trovarsi entro la portata di un gateway e attendere comunque il completamento dell'attivazione prima di inviare i propri dati. Un ambiente di simulazione permette di variare queste condizioni e di osservare gli eventi che determinano l'esito delle comunicazioni.
+
+Il punto di partenza è LWN-Simulator. Il gruppo UniCT-ARSLab lo ha sviluppato per simulare nodi e gateway LoRaWAN e collegarli a un'infrastruttura esterna~\cite{lwn-original,santoro-lwn-simulator}. L'obiettivo di questa tesi è estendere il progetto con un ambiente in cui le configurazioni di rete siano riutilizzabili e ogni esecuzione possa essere seguita e analizzata. In particolare, si vuole poter ricostruire il percorso di un messaggio e individuare, attraverso gli eventi registrati, in quale fase si è verificato un esito inatteso.
+
+Il contributo comprende la progettazione e lo sviluppo di LWN Simulator v2~\cite{lwn-v2}. La piattaforma affida a un motore a eventi discreti l'evoluzione della rete e a un backend il coordinamento delle esecuzioni, la gestione dei profili e la conservazione dello storico. L'interfaccia è accessibile dal browser e dall'applicazione desktop. Il motore rappresenta sia gli scambi LoRaWAN legati allo stato delle sessioni sia il traffico RAW LoRa, in cui il significato dei byte è stabilito dall'applicazione. Il collegamento tramite Gateway Bridge permette inoltre di esercitare procedure di comunicazione con un server di rete esterno.
+
+La valutazione combina test automatici, prove di interoperabilità con un'istanza locale di ChirpStack e misure del tempo di elaborazione del motore su scenari virtuali di dimensione crescente. Le prime due attività verificano operazioni specifiche, come l'attivazione e lo scambio di messaggi. Le misure sul motore quantificano il costo di elaborazione nelle condizioni sperimentali descritte. Le prove con ChirpStack usano gateway virtuali e si concentrano sull'interoperabilità software.
+
+Il Capitolo~\ref{chap:1} introduce i fondamenti di LoRa e LoRaWAN. Il Capitolo~\ref{chap:2} presenta il simulatore originale, le motivazioni e i requisiti della nuova versione. Il Capitolo~\ref{chap:3} descrive l'architettura della piattaforma, mentre il Capitolo~\ref{chap:4} analizza il motore, il modello radio e la gestione dei messaggi. Il Capitolo~\ref{chap:5} espone la metodologia sperimentale, i risultati e i relativi limiti. Le conclusioni riprendono il contributo del lavoro e ne indicano i possibili sviluppi.

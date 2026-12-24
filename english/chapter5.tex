@@ -1,0 +1,147 @@
+\chapter{Verification and experimental evaluation}
+\label{chap:5}
+Verification begins with the tasks users must be able to complete, from configuring a network to analyzing results. Some behaviors, such as a receive window opening, can be observed directly in the engine. Others require tracing an operation across components from an interface command to a recorded outcome. This chapter presents the test environment, automated tests, functional scenarios and ChirpStack experiments. It also examines how to interpret simulator behavior as load increases.
+
+\section{Evaluation objectives and methodology}
+
+The first objective is to verify that operations have the expected effects. Each scenario specifies initial conditions, an action and observable outcomes. In engine tests, a manual clock makes it possible to verify the order and timing of events. Application tests also examine backend responses, stored data and effects visible in the interface. They cover successful paths and errors such as attempting to start a second simulation on one instance.
+
+The second objective is to verify message exchange with an external network server. ChirpStack tests trace messages through the simulator and network server, connected by Gateway Bridge. For example, evidence for an application downlink includes queueing on the server and a reception event in the simulator. A protocol acknowledgment, where required, provides further evidence. The simulated radio path limits these observations to software interoperability in the testbed.
+
+The third objective concerns load. Comparing runs requires recording network configuration, duration, seed and environment. The proportion of successful uplinks describes communication outcomes in the radio model. Execution time and resource consumption measure the cost on the host. Interpreting them separately distinguishes simulated traffic effects from software performance.
+
+\section{Environment, configurations and metrics}
+
+Internal tests initialize the engine with scenario-specific devices and gateways. A manual clock advances to chosen simulated times. Known initial conditions allow checks on the effects of operations on devices and sessions. Interface tests use Playwright to run user workflows in a browser. The suite configuration includes Chromium and supports Firefox and WebKit~\cite{lwn-v2}.
+
+Interoperability tests used a local ChirpStack 4.19.2 instance with EU868 and LoRaWAN 1.0.3 devices. The main scenario included three OTAA and three ABP devices in Classes A and C, and three virtual gateways connected through ChirpStack Gateway Bridge. The backend was built from source and started with temporary storage. The simulation ran in real time to coordinate with external systems. Simulator events were compared with server observations, including MQTT messages. The interoperability section details the setup and procedures.
+
+Functional observations include session state, event order and, where relevant, agreement between transmitted and received bytes. In LoRaWAN scenarios, session creation and the subsequent exchange of data show that OTAA activation has completed. For a confirmed downlink, the device reception event and the acknowledgment observed at the server provide distinct evidence.
+
+The uplink success rate is calculated by dividing the number of successful uplinks by the total number of uplinks counted by the engine. Gateway receptions measure something different because one uplink may reach multiple gateways. The total number of observed uplinks should therefore be reported alongside this ratio. Computational load is assessed using host elapsed time over scenarios of known simulated duration, alongside CPU and memory measurements where available. Comparisons require explicit configurations, execution conditions and units.
+
+\section{Automated test suites}
+
+Engine tests check model outcomes and protocol operations. Backend tests verify request coordination, persistence and update distribution. Interface tests observe user interactions. Continuous integration runs these suites on proposed changes and collects code coverage. Coverage identifies exercised statements and must be considered alongside the behaviors that tests actually check~\cite{lwn-v2}.
+
+\subsection{Engine and backend tests}
+
+Controlled engine scenarios check resulting state and emitted events. For example, overlapping transmissions with matching radio parameters and a common gateway should produce a recorded collision and loss. Tests also cover lifecycle transitions and rejection of commands incompatible with the current state.
+
+Some tests exercise adapters through UDP sockets and controlled peers. They check datagram exchanges, routing across multiple gateways and recovery after a timeout. Controlled peers also reproduce abnormal responses and incomplete messages. The interoperability section separately examines tests with a ChirpStack network server.
+
+One backend test attempts simultaneous starts on different profiles and checks that only one request gains control. Others verify import into a new profile, rejection of invalid archives and publication of notifications after changes to devices and gateways~\cite{lwn-v2}.
+
+\subsection{Interface tests and user workflows}
+
+The frontend suite covers shared components and services and runs user workflows in browsers through Playwright. For example, device editing tests open a saved configuration, check that dependent reception fields and coordinates load correctly and verify that changes persist in the relevant cases. Other workflows create OTAA and ABP devices in Classes A, B and C and configure a \emph{Real} gateway address.
+
+Playwright workflows use a simulated backend to control interface responses. This makes errors such as failure to load bridge configuration reproducible. Continuous integration runs the suite on Chromium, Firefox and WebKit. These results describe interface behavior under the specified conditions. Backend and transport tests complement them by checking actual exchanges~\cite{lwn-v2}.
+
+\section{Functional scenarios and error handling}
+
+The following scenarios examine where a message may be accepted, retransmitted or discarded. Each test links observed events to a device state or application result to identify the stage responsible for the outcome~\cite{lwn-v2}.
+
+\subsection{Activation, LoRaWAN traffic and sessions}
+
+In the internal OTAA scenario a device initiates a join within range of a virtual gateway. The test waits for the engine to record request reception and acceptance in RX1. It then verifies activation and an uplink with frame counter one at the next sending interval. This checks both entry into operational state and use of the new session.
+
+In a complementary scenario, an ABP device sends a confirmed uplink when no gateway is present. The engine opens RX1 and RX2 and schedules another attempt after the timeout. The test configuration allows two retransmissions. Once these are exhausted it checks that the message is lost and the metrics show one total uplink, two retransmissions and zero successful uplinks. These counters establish that the engine treats all attempts as one exchange~\cite{lwn-v2}.
+
+\subsection{RAW LoRa, codecs and edge cases}
+
+An integration test uses a local UDP peer to deliver a valid LoRaWAN frame to the engine and trace it through to the application event. The decrypted payload contains two bytes with decimal values 21 and 50. The codec returns these values as measurements and computes their sum, 71. The test checks all three values in the resulting event.
+
+In the same test, a frame with an altered MIC is discarded without producing decoded data. A subsequent packet classified as RAW LoRa retains its original bytes in the log. A separate test checks that explicit RAW LoRa mode preserves bytes even when they match the structure of a LoRaWAN frame.
+
+Codec tests also cover script exceptions, unexpected return types and execution time limits. For example, the engine interrupts a script containing an infinite loop and the test checks for a decoder timeout error. Together with the MIC test, these cases distinguish failures that prevent a message from reaching the codec from failures during application decoding~\cite{lwn-v2}.
+
+\section{Interoperability with ChirpStack}
+
+ChirpStack experiments evaluate message exchange with an external network server. Observing both sides of the connection makes it possible to reconstruct a frame's path and locate where a procedure stops.
+
+\subsection{Testbed and configuration}
+
+The local testbed uses ChirpStack 4.19.2, ChirpStack Gateway Bridge and an MQTT broker. Three virtual gateways forward packets to the bridge over Semtech UDP. Devices use EU868 and LoRaWAN 1.0.3. The main group comprises three OTAA and three ABP nodes across Classes A and C. An additional node with an incorrect activation key serves as a rejection case. The simulator uses dedicated test storage. The engine models signal propagation and radio reception.
+
+Downlinks are queued through the ChirpStack API. MQTT messages allow verification of uplinks and downlink acknowledgments. Simulator events document message reception and session changes.
+
+Figure~\ref{fig:banco-downlink} identifies where to observe confirmed downlink delivery and the subsequent device acknowledgment.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[x=1.19cm,>=Stealth,font=\small,
+    blocco/.style={draw,rounded corners=2pt,align=center,inner sep=5pt},
+    nota/.style={font=\footnotesize,fill=white,inner sep=2pt}]
+
+    \foreach \x/\nome in {0/Device,3/Virtual gateway,6/Gateway Bridge,9/ChirpStack}{
+      \node[font=\small\bfseries] at (\x,0) {\nome};
+      \draw[densely dashed,gray] (\x,-.35) -- (\x,-5.7);
+    }
+    \foreach \a/\b/\y/\msg in {9/6/-.9/MQTT command,6/3/-1.7/\texttt{PULL\_RESP},3/0/-2.5/Simulated downlink,0/3/-3.65/Uplink with ACK,3/6/-4.45/\texttt{PUSH\_DATA},6/9/-5.25/MQTT event}{
+      \draw[->,semithick] (\a,\y) -- node[above,nota]{\msg} (\b,\y);
+    }
+  \end{tikzpicture}
+  \caption{Confirmed downlink in the local testbed. Time runs from top to bottom. Simulator history records device reception. ChirpStack associates the acknowledgment with the queued message and reports it over MQTT. The diagram shows the main steps through one gateway. Author's illustration.}
+  \label{fig:banco-downlink}
+\end{figure}
+
+\subsection{Uplinks, downlinks and MAC command handling}
+
+All three OTAA nodes completed the join and all six nodes in the main group generated application uplinks. MQTT messages allowed verification of content and application port. For the node with the incorrect key, rejection at the server was consistent with failed activation in the simulator.
+
+The initial run delivered four of six expected application downlinks. Messages for the two Class A ABP nodes remained in the ChirpStack queue. Logs showed the server repeatedly sending \emph{NewChannelReq}. Analysis of the receive path revealed that the simulator decrypted external frames but handled MAC commands in frame options or port-zero payloads only partially. The server therefore kept waiting for negotiation responses.
+
+The correction extended command processing and response generation in subsequent uplinks. In the next test, ChirpStack recorded responses to configuration commands and all six application downlinks were delivered. A separate confirmed downlink test matched acknowledgments observed over MQTT to queued messages and found all six expected acknowledgments, as shown in Table~\ref{tab:esiti-chirpstack}.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Downlink test results with ChirpStack.}
+  \label{tab:esiti-chirpstack}
+  \begin{tabular}{@{}p{0.29\linewidth}p{0.48\linewidth}r@{}}
+    \hline
+    \textbf{Test} & \textbf{Observed outcome} & \textbf{Count} \\
+    \hline
+    Before correction & Application downlinks delivered & 4 of 6 \\
+    After correction & Application downlinks delivered & 6 of 6 \\
+    Confirmed downlinks & Acknowledgments at server & 6 of 6 \\
+    \hline
+  \end{tabular}
+\end{table}
+
+\subsection{Interruptions and recovery}
+
+To test recovery, Gateway Bridge was stopped during a run and restarted. The simulator detected the interruption, all three virtual gateways reconnected and ChirpStack again received uplinks from all six main devices. In a separate test, restarting the backend restored all six sessions. These tests document recovery of transport and operational state respectively in the local testbed.
+
+\section{Scalability and performance}
+
+A local experiment measured how engine processing cost changes with device count. The host used an AMD Ryzen 7 7735HS processor, Linux on amd64 and Go 1.26.5. The three scenarios contained 100, 1\,000 and 2\,000 Class A ABP devices within range of one virtual gateway. Each device sent an unconfirmed uplink with a four-byte payload every ten seconds. All runs used EU868, disabled ADR and seed 42.
+
+Each scenario ran five times with a fresh engine instance. The manual clock was advanced to the 60-second mark in simulated time. The measurement covered elapsed host time until the engine processed a control event scheduled at that boundary. It excluded engine initialization and shutdown. Table~\ref{tab:scalabilita-motore} reports the median and extremes rounded to the nearest millisecond.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Engine processing time for 60 simulated seconds.}
+  \label{tab:scalabilita-motore}
+  \begin{tabular}{@{}rrrr@{}}
+    \hline
+    \textbf{Devices} & \textbf{Uplinks counted} & \textbf{Median (ms)} & \textbf{Min--max (ms)} \\
+    \hline
+    100    & 600     & 22  & 19--22 \\
+    1\,000 & 6\,000  & 194 & 184--213 \\
+    2\,000 & 12\,000 & 364 & 349--370 \\
+    \hline
+  \end{tabular}
+\end{table}
+
+When the number of devices increased from 1\,000 to 2\,000, the uplink count doubled and median time rose from approximately 194 to 364~ms. The count is the engine's uplink counter at the control event. It includes lost messages and transmissions still in progress. These timings apply to the engine with a manual clock, a single gateway and the stated settings. They exclude backend persistence, interface updates and external transport. The observed processing cost represents one component of overall platform performance.
+
+\section{Discussion and limitations}
+
+Functional tests traced operations through engine state and recorded events. An uplink after the OTAA join showed that the new session was usable. A confirmed uplink without a response demonstrated retry exhaustion and recording of the final outcome. RAW LoRa and codec tests help locate failures at frame classification, integrity verification or application decoding.
+
+The ChirpStack testbed revealed a dependency between channel configuration and downlink delivery. Table~\ref{tab:esiti-chirpstack} compares the two runs. After the engine began answering MAC commands, the two Class A ABP nodes received the messages left queued in the earlier test. This result applies to the local EU868 and LoRaWAN 1.0.3 configuration. Interruption tests also documented resumed traffic after a bridge restart and session restoration after a backend restart.
+
+Table~\ref{tab:scalabilita-motore} shows how engine processing time changed with device count under otherwise constant settings. The workload covered one basic topology, a single gateway and periodic unconfirmed traffic. Measuring log persistence, client updates, multiple gateways or confirmed traffic would require dedicated experiments.
+
+Conclusions about radio quality also depend on the model. The engine assumes free-space propagation and a common reception outcome for candidate gateways. Assessing correspondence with a physical installation would require field measurements and simulated results for the same scenario. The evidence supports evaluating the platform as a tool for reproducing and observing the procedures studied within the conditions of these testbeds.

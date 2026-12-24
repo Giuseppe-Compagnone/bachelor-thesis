@@ -1,0 +1,223 @@
+\chapter{Fondamenti di LoRa e LoRaWAN}
+\label{chap:1}
+
+Un sensore alimentato a batteria può dover inviare misure a intervalli regolari da un luogo distante dal punto di raccolta. Per capire come questo scambio avvenga, occorre considerare sia la trasmissione del segnale, affidata alla modulazione LoRa, sia le regole con cui LoRaWAN organizza la comunicazione tra dispositivi, gateway e server.
+
+Il capitolo inquadra questi aspetti nel contesto dell'Internet of Things e delle reti LPWAN. Dopo aver descritto il collegamento radio e l'architettura LoRaWAN, esamina come un dispositivo accede alla rete, quando può ricevere messaggi e come vengono configurati i parametri di comunicazione. La sezione finale introduce la simulazione come strumento per studiare l'interazione tra questi elementi in uno scenario controllato.
+
+\section{Internet of Things e reti LPWAN}
+
+Con l'espressione \emph{Internet of Things} (IoT), o Internet delle cose, si indica un insieme di tecnologie e servizi che consentono di interconnettere oggetti fisici e virtuali, rendendo disponibili informazioni e funzionalità attraverso reti di comunicazione. La raccomandazione ITU-T Y.4000/Y.2060 descrive l'IoT come un'infrastruttura nella quale tali oggetti possono essere identificati e collegati mediante tecnologie di comunicazione interoperabili~\cite{itu-y2060}. Un dispositivo IoT può, ad esempio, raccogliere informazioni dall'ambiente tramite sensori, trasmetterle a un'applicazione oppure ricevere istruzioni per azionare un componente.
+
+Gli ambiti applicativi comprendono il monitoraggio ambientale, l'agricoltura, la gestione di edifici e infrastrutture e la misura dei consumi. In uno scenario di monitoraggio, per esempio, dispositivi distribuiti sul territorio possono rilevare periodicamente temperatura o umidità e inviare le misure a un sistema che le raccoglie e le rende disponibili agli utenti. La progettazione della rete deve tenere conto non solo delle informazioni da trasmettere, ma anche del numero di dispositivi, della loro posizione e delle risorse energetiche disponibili.
+
+I requisiti di comunicazione variano in base all'applicazione. Alcuni dispositivi inviano quantità ridotte di dati a intervalli relativamente lunghi e devono operare per periodi estesi con una batteria. In questi casi, l'elevata velocità di trasmissione non è necessariamente la caratteristica principale: possono risultare più importanti la copertura di aree ampie, il consumo energetico contenuto e la possibilità di collegare numerosi dispositivi. Occorre inoltre considerare che ostacoli, distanza e interferenze possono influire sulla ricezione dei messaggi.
+
+Le reti \emph{Low-Power Wide Area Network} (LPWAN) comprendono tecnologie wireless progettate per rispondere a esigenze di questo tipo. Come descritto nel documento informativo RFC~8376, esse puntano a combinare ampia copertura e bassi consumi, accettando in genere una capacità di trasmissione limitata e messaggi di dimensioni contenute~\cite{rfc8376}. Queste caratteristiche comportano dei compromessi: una rete LPWAN può essere adatta all'invio periodico di misure, ma non necessariamente a servizi che richiedono grandi volumi di dati o comunicazioni frequenti. Copertura e durata della batteria dipendono comunque dalle condizioni operative e dalla configurazione adottata.
+
+Tra le tecnologie impiegate in questo contesto figurano LoRa e LoRaWAN, che saranno approfondite nei paragrafi successivi. Studiare il comportamento di una rete richiede di considerare congiuntamente le caratteristiche della comunicazione radio, il funzionamento del protocollo e la disposizione dei dispositivi. La simulazione, oggetto di questo lavoro, permette di esplorare tali aspetti attraverso scenari configurabili; i risultati devono essere interpretati alla luce delle ipotesi del modello utilizzato.
+
+\section{La tecnologia radio LoRa}
+
+LoRa, abbreviazione di \emph{Long Range}, è una tecnologia di modulazione radio sviluppata per comunicazioni a lungo raggio e basso consumo. Essa definisce il modo in cui l'informazione viene rappresentata sul canale radio; non stabilisce, da sola, tutte le regole necessarie alla gestione di una rete. LoRaWAN utilizza la modulazione LoRa nell'ambito di uno specifico protocollo di comunicazione, ma una trasmissione LoRa può trasportare anche dati organizzati secondo regole differenti~\cite{semtech-lora-lorawan,semtech-migration}.
+
+Le caratteristiche di un collegamento dipendono dalla configurazione della radio e dall'ambiente in cui avviene la trasmissione. È quindi utile esaminare i principali parametri della modulazione e i loro effetti sul tempo di trasmissione e sulla ricezione, prima di introdurre l'architettura LoRaWAN.
+
+\subsection{Modulazione, parametri radio e copertura}
+\label{sec:lora-radio}
+
+La modulazione LoRa deriva dalla tecnica \emph{Chirp Spread Spectrum} (CSS), nella quale il segnale si estende su una banda di frequenze attraverso segnali detti \emph{chirp}. In un chirp la frequenza varia nel tempo: può aumentare, nel caso di un \emph{up-chirp}, oppure diminuire, nel caso di un \emph{down-chirp}. L'informazione viene codificata nelle variazioni del segnale trasmesso, che il ricevitore interpreta conoscendo i parametri di modulazione utilizzati~\cite{semtech-lora-basics}.
+
+Uno dei parametri principali è lo \emph{spreading factor} (SF), che determina il grado di espansione del segnale. Un altro è la \emph{bandwidth} (BW), ossia l'ampiezza della banda impiegata. La durata di un simbolo LoRa è legata a questi due parametri dalla relazione~\cite{semtech-lora-basics}:
+\begin{equation}
+  T_{\mathrm{s}} = \frac{2^{SF}}{BW},
+  \label{eq:lora-symbol-time}
+\end{equation}
+con $BW$ espressa in hertz e $T_{\mathrm{s}}$ in secondi. Ad esempio, con una banda di $125\,\mathrm{kHz}$, un simbolo dura circa $1{,}024\,\mathrm{ms}$ con $SF=7$ e $32{,}768\,\mathrm{ms}$ con $SF=12$. L'esempio riguarda la durata di un singolo simbolo: il tempo di trasmissione di un pacchetto completo dipende anche dal numero di simboli, dal preambolo, dalla dimensione dei dati e dalle impostazioni del pacchetto.
+
+A parità di banda, aumentando lo spreading factor aumenta la durata del simbolo. Il ricevitore può così decodificare segnali più deboli, ma la trasmissione richiede in genere più tempo e la velocità effettiva diminuisce. A parità di spreading factor, aumentare la banda riduce invece la durata del simbolo; questa scelta modifica anche le condizioni di ricezione e non implica quindi un miglioramento in ogni scenario. Il \emph{coding rate} (CR) regola la ridondanza introdotta per la correzione degli errori: maggiore ridondanza può migliorare la robustezza, a costo di un tempo di trasmissione più lungo~\cite{semtech-lora-basics}.
+
+Un'ulteriore grandezza è il \emph{time on air}, o airtime, cioè l'intervallo durante il quale il segnale occupa il canale radio. Un airtime più lungo può aumentare il consumo energetico della singola trasmissione e il tempo in cui essa può sovrapporsi ad altre comunicazioni. I valori ammessi per frequenze e parametri dipendono dalla tecnologia, dal dispositivo e dalle regole della regione in cui si opera; per LoRaWAN tali aspetti sono definiti dai piani regionali, trattati nella Sezione~\ref{sec:piani-regionali}.
+
+La qualità del segnale ricevuto viene spesso descritta tramite il \emph{Received Signal Strength Indicator} (RSSI), che esprime una stima della potenza ricevuta, e il \emph{Signal-to-Noise Ratio} (SNR), che mette in relazione la potenza del segnale con quella del rumore. L'RSSI viene generalmente riportato in dBm, con un milliwatt come riferimento. L'SNR è espresso in dB e indica di quanto la potenza del segnale supera quella del rumore o le è inferiore. La ricezione dipende dalla combinazione di questi valori con la sensibilità del ricevitore, la modulazione e le interferenze presenti.
+
+La portata non è quindi un valore fisso associato al solo dispositivo. Oltre alla potenza trasmessa e ai parametri radio, incidono la posizione e l'altezza delle antenne, gli ostacoli, l'ambiente di propagazione e le interferenze. Un aumento dello spreading factor può rendere possibile la ricezione in condizioni più difficili, ma non garantisce che ogni pacchetto venga ricevuto. Questi aspetti motivano l'introduzione di un modello radio nella simulazione, le cui ipotesi saranno discusse nel Capitolo~\ref{chap:4}.
+
+\subsection{Comunicazioni RAW LoRa}
+
+La modulazione LoRa può essere impiegata per trasmettere dati anche senza utilizzare il protocollo LoRaWAN. In questo elaborato l'espressione \emph{RAW LoRa} indica una comunicazione di questo tipo: i byte trasportati dal pacchetto radio sono interpretati secondo le regole definite dall'applicazione o da un altro protocollo, senza assumere che costituiscano un messaggio LoRaWAN~\cite{semtech-migration}.
+
+Per esempio, due dispositivi dotati di radio LoRa possono scambiarsi una sequenza di byte definita per una specifica applicazione. Affinché la comunicazione riesca, trasmettitore e ricevitore devono utilizzare impostazioni radio compatibili, tra cui frequenza, bandwidth e spreading factor, oltre ad accordarsi sul formato dei dati. La modulazione consente il trasferimento del segnale, mentre il significato dei byte e le eventuali regole di indirizzamento sono demandati al protocollo adottato dalle due parti.
+
+Questa distinzione ha conseguenze anche per la sicurezza e la gestione della rete. Una comunicazione RAW LoRa non acquisisce automaticamente le procedure di attivazione, le chiavi di sessione o i controlli di integrità previsti da LoRaWAN: eventuali meccanismi di questo tipo devono essere definiti dal sistema che utilizza la radio. Allo stesso modo, la corretta ricezione di un pacchetto radio non implica che il suo contenuto sia un frame LoRaWAN valido per un network server.
+
+Nel contesto del simulatore è quindi necessario distinguere i byte trasportati dalla radio dalle regole con cui vengono interpretati. La gestione dei frame RAW LoRa e l'eventuale riconoscimento di frame LoRaWAN saranno ripresi nel Capitolo~\ref{chap:4}, dopo aver introdotto il protocollo e la sua architettura.
+
+\section{Il protocollo LoRaWAN e l'architettura di rete}
+
+LoRaWAN è un protocollo di comunicazione progettato per reti LPWAN nelle quali dispositivi distribuiti scambiano messaggi attraverso collegamenti radio. Come anticipato nella sezione precedente, la modulazione LoRa definisce la trasmissione del segnale, mentre LoRaWAN introduce regole per la gestione dei dispositivi e dei messaggi, tra cui indirizzamento, controllo dell'integrità e procedure di accesso alla rete. Il protocollo comprende sia comunicazioni dai dispositivi verso la rete, sia comunicazioni nella direzione opposta~\cite{lorawan-103}.
+
+L'architettura LoRaWAN è generalmente descritta come una topologia a \emph{stella di stelle}: i dispositivi comunicano via radio con uno o più gateway raggiungibili; questi, a loro volta, inoltrano i messaggi a un \emph{network server} mediante una rete IP. La comunicazione radio tra dispositivo e gateway avviene direttamente, senza richiedere che il messaggio attraversi altri dispositivi terminali. È importante distinguere questo modello generale dalle possibili estensioni del protocollo, che possono introdurre ulteriori meccanismi non approfonditi in questa trattazione~\cite{lorawan-103}.
+
+\subsection{Dispositivi, gateway e network server}
+
+I \emph{dispositivi terminali}, o \emph{end device}, sono gli elementi che interagiscono con l'ambiente o con un impianto: possono integrare sensori, attuatori oppure entrambi. Un dispositivo raccoglie o riceve informazioni dall'applicazione e le trasmette alla rete attraverso la propria radio. A seconda della classe e della configurazione, rende inoltre disponibili intervalli di tempo nei quali può ricevere messaggi. Le diverse modalità di ricezione saranno esaminate nella Sezione~\ref{sec:classi-lorawan}.
+
+Il \emph{gateway} costituisce il punto di collegamento tra la rete radio e la rete IP. In ricezione, demodula i segnali radio e inoltra i pacchetti ricevuti al network server, insieme a informazioni sulla ricezione, come il canale e la qualità del segnale. In trasmissione, esegue le richieste provenienti dal lato rete inviando il pacchetto sul canale radio indicato. Il gateway svolge quindi un ruolo di inoltro: non è necessario che interpreti il significato applicativo dei dati trasportati~\cite{lorawan-backend-110,semtech-lora-lorawan}.
+
+Un medesimo dispositivo può essere raggiunto da più gateway. Se due o più gateway ricevono la stessa trasmissione, ciascuno può inoltrarne una copia al network server; quest'ultimo riconosce le copie dello stesso messaggio e le gestisce come un'unica comunicazione, conservando le informazioni utili sui diversi percorsi di ricezione. La presenza di più gateway aumenta le possibilità di copertura, ma la ricezione resta soggetta alle condizioni radio e non è garantita per tutti i pacchetti.
+
+Il \emph{network server} coordina le comunicazioni dei dispositivi appartenenti alla rete. Tra i suoi compiti rientrano la gestione delle sessioni, i controlli sui messaggi e sui contatori, l'elaborazione dei comandi MAC e la scelta del gateway da utilizzare per una trasmissione verso un dispositivo. Il server inoltra inoltre i dati applicativi al servizio appropriato e può mantenere in coda messaggi destinati ai dispositivi. In base all'organizzazione della rete, le funzioni di rete e applicative possono essere suddivise tra servizi distinti~\cite{lorawan-backend-110}.
+
+L'\emph{application server} si occupa dei dati destinati all'applicazione: per esempio, può rendere disponibili le misure ricevute da un sensore a un sistema di monitoraggio e generare dati da inviare al dispositivo. La procedura di attivazione può coinvolgere anche un \emph{join server}, responsabile delle operazioni previste per la creazione della sessione. La distinzione tra questi ruoli logici aiuta a comprendere il percorso dei messaggi, anche quando una piattaforma concreta raggruppa più funzioni nello stesso sistema.
+
+A titolo di esempio, un sensore può trasmettere una misura che viene ricevuta da due gateway. I gateway inoltrano le rispettive copie al network server attraverso la rete IP; il server le riconosce come copie della stessa trasmissione e inoltra i dati all'applicazione. Se successivamente è necessario inviare un comando al sensore, il percorso avviene in direzione opposta attraverso un gateway selezionato dalla rete.
+
+La Figura~\ref{fig:architettura-lorawan} illustra il percorso dell'uplink in questo esempio. Le due frecce radio rappresentano la ricezione della stessa trasmissione da parte di gateway differenti, non due invii distinti del dispositivo.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[
+      >=Stealth,
+      nodo/.style={draw=black!70, rounded corners=2pt, align=center, minimum height=10mm, font=\small},
+      percorso/.style={-Stealth, thick, draw=black!75},
+      etichetta/.style={font=\scriptsize, fill=white, inner sep=1.5pt}
+    ]
+    \node[nodo, text width=22mm] (device) at (0,0) {Dispositivo};
+    \node[nodo, text width=19mm] (gw1) at (3.5,1.0) {Gateway 1};
+    \node[nodo, text width=19mm] (gw2) at (3.5,-1.0) {Gateway 2};
+    \node[nodo, text width=20mm] (ns) at (7.0,0) {Network\\server};
+    \node[nodo, text width=21mm] (app) at (10.5,0) {Application\\server};
+    \draw[percorso] (device.east) -- (gw1.west);
+    \draw[percorso] (device.east) -- (gw2.west);
+    \draw[percorso] (gw1.east) -- (ns.west);
+    \draw[percorso] (gw2.east) -- (ns.west);
+    \draw[percorso] (ns.east) -- (app.west);
+    \node[etichetta] at (1.75,1.65) {Radio LoRa};
+    \node[etichetta] at (5.25,1.65) {Rete IP};
+    \node[font=\scriptsize, align=center] at (7,-1.35) {Deduplicazione};
+  \end{tikzpicture}
+  \caption{Esempio di uplink in una rete LoRaWAN: due gateway inoltrano al network server copie della stessa trasmissione. Elaborazione propria sulla base di~\cite{lorawan-103,lorawan-backend-110}.}
+  \label{fig:architettura-lorawan}
+\end{figure}
+
+
+\subsection{Frame, uplink e downlink}
+
+Una comunicazione dal dispositivo verso la rete è detta \emph{uplink}; una comunicazione dalla rete verso il dispositivo è detta \emph{downlink}. Gli uplink possono trasportare dati applicativi, richieste di attivazione o informazioni di controllo. I downlink possono a loro volta contenere dati destinati all'applicazione del dispositivo, risposte o comandi di gestione. La possibilità di ricevere un downlink dipende anche dalla disponibilità del dispositivo all'ascolto, secondo la classe adottata.
+
+Per descrivere la struttura dei messaggi si considera qui la specifica LoRaWAN 1.0.3~\cite{lorawan-103}. Il termine \emph{trama} indica qui il messaggio LoRaWAN completo trasportato dal pacchetto radio. Per una trama di dati, il contenuto LoRaWAN, denominato \emph{PHYPayload}, comprende un'intestazione MAC (\emph{MHDR}), un contenuto MAC (\emph{MACPayload}) e un codice di integrità (\emph{MIC}). Indicando con la barra verticale la concatenazione dei campi, si ottiene
+\begin{equation}
+  \mathrm{PHYPayload} = \mathrm{MHDR}\; |\; \mathrm{MACPayload}\; |\; \mathrm{MIC}.
+  \label{eq:lorawan-phy-payload}
+\end{equation}
+L'intestazione indica, tra l'altro, il tipo di messaggio; il MIC permette al destinatario che possiede la chiave appropriata di verificarne l'integrità. La presenza di questi campi non coincide con una garanzia che un messaggio sia accettato: il destinatario deve comunque effettuare i controlli previsti dal protocollo.
+
+Nei \emph{messaggi di dati}, il MACPayload contiene un'intestazione di frame (\emph{FHDR}) e può includere una porta (\emph{FPort}) e un contenuto (\emph{FRMPayload}). Il FHDR comprende l'indirizzo del dispositivo nella sessione (\emph{DevAddr}), informazioni di controllo, il contatore di frame e, quando presenti, opzioni che possono trasportare comandi MAC. Se il FRMPayload contiene dati, il campo FPort è presente e ne indica l'uso. In LoRaWAN 1.0.3 la porta $0$ identifica un FRMPayload riservato ai comandi MAC, mentre le porte da $1$ a $223$ sono destinate all'uso applicativo~\cite{lorawan-103}.
+
+Il protocollo distingue messaggi di dati \emph{confirmed} e \emph{unconfirmed}. Per un messaggio confirmed è richiesta una conferma di ricezione a livello di protocollo, indicata mediante il bit ACK in un successivo messaggio nella direzione opposta. Se la conferma non arriva, possono essere previste ritrasmissioni secondo le regole del protocollo e la configurazione del dispositivo. Un messaggio unconfirmed non richiede tale conferma; in entrambi i casi, la ricezione a livello LoRaWAN non dimostra di per sé che l'applicazione abbia elaborato correttamente i dati.
+
+La struttura dei messaggi di attivazione differisce da quella dei messaggi di dati appena descritti. Identificativi, chiavi e procedure di attivazione saranno approfonditi nella Sezione~\ref{sec:attivazione-sicurezza}; i comandi MAC e il loro ruolo nella configurazione del collegamento saranno ripresi nella Sezione~\ref{sec:comandi-mac}.
+
+\section{Attivazione e sicurezza}
+\label{sec:attivazione-sicurezza}
+
+Prima di scambiare messaggi di dati LoRaWAN, un dispositivo deve disporre di un contesto di sessione condiviso con i servizi di rete competenti. Tale contesto comprende un indirizzo, chiavi crittografiche e informazioni necessarie a gestire le comunicazioni, come i contatori dei frame. L'attivazione può avvenire mediante uno scambio di messaggi sulla rete radio oppure attraverso la configurazione preventiva dei parametri di sessione. Queste modalità sono dette, rispettivamente, \emph{Over-the-Air Activation} (OTAA) e \emph{Activation By Personalization} (ABP)~\cite{lorawan-103}.
+
+La descrizione che segue fa riferimento a LoRaWAN 1.0.3, come la sezione precedente. Identificativi, chiavi e procedure possono differire nelle altre versioni della specifica: è quindi necessario considerare la versione adottata quando si configura un dispositivo o si interpreta uno scambio.
+
+\subsection{Identificativi e chiavi}
+
+Il \emph{DevEUI} è un identificativo del dispositivo nello spazio IEEE EUI-64, utilizzato per distinguerlo dagli altri dispositivi. Nella procedura OTAA prevista dalla versione 1.0.3, il dispositivo utilizza anche un \emph{AppEUI}, identificativo associato all'applicazione. Questi identificativi permettono ai servizi coinvolti di individuare il dispositivo e il contesto di attivazione; non sono, di per sé, chiavi segrete~\cite{lorawan-103}.
+
+Il \emph{DevAddr} è invece l'indirizzo utilizzato nei messaggi di dati nell'ambito della sessione. Ha una funzione diversa da quella del DevEUI: consente alla rete di associare un frame al contesto di comunicazione appropriato, mentre il DevEUI identifica il dispositivo nella procedura di attivazione. Il DevAddr non va considerato un identificativo globale permanente del dispositivo: il valore può cambiare in seguito a una nuova attivazione.
+
+La sicurezza delle comunicazioni si basa su chiavi simmetriche e operazioni crittografiche AES a 128 bit. In LoRaWAN 1.0.3, la \emph{AppKey} è una chiave radice usata nell'attivazione OTAA; da essa vengono derivate le chiavi di sessione. La \emph{NwkSKey}, condivisa con la parte di rete autorizzata, è impiegata per le operazioni di sicurezza a livello di rete, tra cui la verifica del MIC. La \emph{AppSKey} protegge invece il contenuto applicativo del frame. Questa separazione consente di distinguere la gestione della rete dall'accesso ai dati applicativi~\cite{lorawan-103}.
+
+Le chiavi devono essere conservate e distribuite in modo sicuro: la presenza di meccanismi crittografici non elimina il rischio derivante da una configurazione errata o dalla divulgazione delle credenziali. Nei messaggi di dati, inoltre, i contatori di frame contribuiscono ai controlli di sicurezza e aiutano a riconoscere messaggi ripetuti. Dispositivo e rete devono mantenere informazioni coerenti sulla sessione; una gestione scorretta dei contatori può comportare il rifiuto di messaggi anche quando il segnale radio viene ricevuto correttamente.
+
+\subsection{Attivazione OTAA e ABP}
+
+Con OTAA il dispositivo avvia una procedura di \emph{join} prima di iniziare lo scambio di dati. In LoRaWAN 1.0.3 è configurato con DevEUI, AppEUI e AppKey. La procedura comprende due messaggi principali: il dispositivo invia una \emph{join-request}, che contiene gli identificativi e un valore denominato DevNonce; la rete verifica la richiesta e, se la accetta, predispone una \emph{join-accept}. La risposta viene trasmessa attraverso un gateway e contiene le informazioni necessarie a completare l'attivazione, tra cui il DevAddr. Dispositivo e servizi autorizzati possono quindi ricavare le chiavi di sessione a partire dalla chiave radice e dai dati previsti dalla procedura~\cite{lorawan-103}.
+
+Il gateway inoltra i messaggi tra radio e rete, ma la ricezione di una join-request da parte del gateway non equivale al completamento della procedura. Perché il dispositivo entri in sessione deve ricevere e accettare la join-accept; una risposta inviata dalla rete può non essere ricevuta, per esempio a causa delle condizioni radio o di una mancata corrispondenza con le finestre di ascolto. La gestione delle finestre sarà approfondita nella Sezione~\ref{sec:classi-lorawan}.
+
+Con ABP, invece, il contesto di sessione viene configurato preventivamente sul dispositivo e nella rete: in LoRaWAN 1.0.3 comprende, tra gli altri parametri, DevAddr, NwkSKey e AppSKey. Il dispositivo può quindi utilizzare la sessione configurata senza eseguire lo scambio join-request e join-accept. È comunque necessario che le due parti dispongano di valori coerenti e che i contatori siano gestiti correttamente, anche in caso di riavvio o riconfigurazione~\cite{lorawan-103}.
+
+Le due modalità differiscono quindi nel modo in cui viene costituita la sessione: OTAA prevede una procedura radio e la derivazione delle chiavi di sessione, mentre ABP richiede la predisposizione dei parametri di sessione. OTAA permette di creare una nuova sessione attraverso una nuova procedura di join; con ABP la gestione e l'eventuale sostituzione dei parametri dipendono dalla configurazione adottata. In entrambi i casi, l'effettiva comunicazione dipende anche dalla compatibilità dei parametri radio e dalla corretta gestione dello stato sia sul dispositivo sia sulla rete.
+
+\section{Classi dei dispositivi e finestre di ricezione}
+\label{sec:classi-lorawan}
+
+Un dispositivo LoRaWAN non è necessariamente in ascolto continuo. La disponibilità a ricevere messaggi dalla rete dipende dalla classe di funzionamento adottata e incide sia sul tempo di attesa di un downlink, sia sul consumo energetico. La specifica LoRaWAN 1.0.3 definisce tre classi, denominate A, B e C: tutte prevedono il comportamento di base della classe A; le classi B e C aggiungono ulteriori opportunità di ricezione~\cite{lorawan-103}.
+
+Nella \emph{classe A}, dopo un uplink il dispositivo predispone due brevi finestre di ricezione, indicate come RX1 e RX2. La prima inizia dopo un ritardo misurato dalla fine della trasmissione; la seconda segue dopo un ulteriore intervallo. La rete può trasmettere un downlink in una di queste finestre utilizzando i parametri radio previsti. Se nella prima finestra viene ricevuto e validato un messaggio destinato al dispositivo, la seconda non viene aperta. La Figura~\ref{fig:finestre-classe-a} mostra la sequenza nel caso in cui non si sia ricevuto un messaggio valido in RX1.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[>=Stealth, font=\small]
+    \draw[-Stealth, thick] (0,0) -- (11.5,0) node[below left] {tempo};
+    \draw[fill=black!20] (0.3,0) rectangle (2.0,0.45);
+    \draw[fill=black!10] (5.0,0) rectangle (5.7,0.45);
+    \draw[fill=black!10] (8.2,0) rectangle (8.9,0.45);
+    \node[above] at (1.15,0.45) {Uplink};
+    \node[above] at (5.35,0.45) {RX1};
+    \node[above] at (8.55,0.45) {RX2};
+    \draw[|-|] (2.0,-0.45) -- (5.0,-0.45) node[midway,below] {ritardo RX1};
+    \draw[|-|] (2.0,-1.25) -- (8.2,-1.25) node[midway,below] {ritardo RX2};
+  \end{tikzpicture}
+  \caption{Sequenza semplificata delle finestre di ricezione in classe A, misurate dalla fine dell'uplink. RX2 è mostrata nel caso in cui non sia già stato ricevuto un downlink valido in RX1. Schema non in scala; elaborazione propria sulla base di~\cite{lorawan-103}.}
+  \label{fig:finestre-classe-a}
+\end{figure}
+
+In assenza di un ulteriore uplink, un dispositivo in classe A non offre alla rete altre finestre di ricezione ordinarie. Se l'applicazione genera un comando mentre il dispositivo non è in ascolto, il network server può conservarlo in coda e tentare di trasmetterlo dopo un successivo uplink. Questa modalità consente al dispositivo di mantenere la radio inattiva per gran parte del tempo, ma la latenza dei downlink dipende anche dalla frequenza con cui esso trasmette.
+
+I parametri delle finestre non sono necessariamente identici: per RX1, frequenza e data rate dipendono dalla trasmissione uplink e dalle regole applicabili; RX2 utilizza parametri propri. Valori e configurazioni dipendono dal piano regionale e dalle impostazioni della rete. Anche per i messaggi di attivazione sono previste finestre successive alla join-request, con ritardi specifici: il server e il dispositivo devono quindi operare con impostazioni compatibili~\cite{lorawan-103}.
+
+La \emph{classe B} conserva il comportamento della classe A e aggiunge finestre di ricezione programmate, dette \emph{ping slot}. Il dispositivo si sincronizza con segnali periodici, chiamati \emph{beacon}, trasmessi dall'infrastruttura di rete, e utilizza tale riferimento temporale per aprire gli slot. La rete può così pianificare downlink anche senza attendere un nuovo uplink. Rispetto alla classe A, l'ascolto aggiuntivo può ridurre l'attesa dei messaggi al prezzo di un maggiore impiego di energia e della necessità di mantenere la sincronizzazione~\cite{lorawan-103}.
+
+La \emph{classe C} estende invece la disponibilità alla ricezione mantenendo la radio in ascolto per la maggior parte del tempo, salvo gli intervalli necessari ad altre operazioni, come la trasmissione. Conserva le finestre della classe A ed estende l'ascolto associato a RX2. In condizioni favorevoli, la rete dispone quindi di maggiori opportunità per inviare un downlink senza attendere il successivo uplink; ciò non garantisce però una consegna immediata, che dipende anche dalle risorse della rete e dalle condizioni radio. L'ascolto prolungato comporta un consumo energetico generalmente maggiore ed è spesso più adatto a dispositivi con alimentazione stabile~\cite{lorawan-103}.
+
+La scelta della classe riflette dunque le esigenze dell'applicazione. Un sensore a batteria che invia misure periodiche può privilegiare la classe A; un dispositivo che deve ricevere comandi più spesso può richiedere le opportunità aggiuntive della classe B o della classe C. Nel simulatore, tali differenze sono rilevanti per valutare quando un messaggio destinato a un dispositivo possa essere ricevuto: le modalità effettivamente modellate saranno descritte nel Capitolo~\ref{chap:4}.
+
+\section{Piani regionali e gestione del collegamento}
+\label{sec:piani-regionali}
+
+Una rete LoRaWAN deve utilizzare frequenze e parametri radio compatibili con l'area geografica in cui opera. Le disponibilità dello spettro e le condizioni d'uso non sono infatti uniformi nei diversi Paesi. Ai vincoli normativi si affiancano i \emph{piani regionali} LoRaWAN, che definiscono parametri e convenzioni utilizzati dai dispositivi e dalla rete, tra cui canali e data rate. Il piano regionale facilita l'interoperabilità, ma non sostituisce la verifica delle disposizioni applicabili al luogo e all'impianto specifici.
+
+A titolo di esempio si considera il piano \emph{EU863--870}, spesso indicato come EU868, descritto nella specifica LoRaWAN Regional Parameters RP002-1.0.3. Il documento individua tre canali di base a $868{,}1$, $868{,}3$ e $868{,}5\,\mathrm{MHz}$, che costituiscono un insieme comune iniziale; possono essere utilizzati ulteriori canali secondo le configurazioni e le regole applicabili~\cite{lorawan-regional-rp002}. La numerazione delle versioni dei parametri regionali è distinta da quella della specifica del protocollo: l'esempio regionale qui adottato non va confuso con la versione 1.0.3 del livello LoRaWAN discussa nelle sezioni precedenti.
+
+\subsection{Data rate, canali e Adaptive Data Rate}
+
+Un \emph{canale} identifica una possibilità di comunicazione associata, tra gli altri parametri, a una frequenza e a un insieme di data rate utilizzabili. Il \emph{data rate} (DR) è un indice che individua una configurazione di trasmissione prevista dal piano regionale. Per i data rate basati sulla modulazione LoRa, tale configurazione comprende spreading factor e bandwidth: il significato di un indice DR deve quindi essere interpretato nel contesto del piano adottato e non coincide necessariamente con quello di un altro piano~\cite{lorawan-regional-rp002}.
+
+Nel piano EU863--870, ad esempio, DR0 corrisponde a LoRa con $SF=12$ e banda di $125\,\mathrm{kHz}$, mentre DR5 corrisponde a $SF=7$ sulla stessa banda. Come discusso nella Sezione~\ref{sec:lora-radio}, a parità di banda uno spreading factor più alto aumenta la durata del simbolo e può favorire la ricezione di segnali più deboli, a fronte di un maggiore tempo di occupazione del canale. La scelta del data rate riguarda quindi il compromesso tra condizioni del collegamento, durata della trasmissione e risorse della rete.
+
+La durata delle trasmissioni assume particolare rilievo quando l'accesso al canale è soggetto a limiti di \emph{duty cycle}: in termini generali, tali limiti vincolano la frazione di tempo durante la quale un trasmettitore può occupare una determinata porzione di spettro. Le restrizioni dipendono dalla regione e dalla sottobanda; non è corretto applicare indiscriminatamente un unico valore a tutte le frequenze. Un messaggio con airtime più lungo può quindi richiedere un intervallo di attesa maggiore prima di una trasmissione successiva, oltre ad aumentare il tempo di possibile sovrapposizione con altri segnali~\cite{lorawan-regional-rp002}.
+
+L'\emph{Adaptive Data Rate} (ADR) è un meccanismo che consente di adattare parametri del collegamento in base alle condizioni osservate. Quando l'ADR è utilizzato, il network server può proporre modifiche, per esempio al data rate e alla potenza di trasmissione, attraverso comandi MAC; il dispositivo verifica la richiesta e comunica l'esito. In condizioni stabili e con sufficiente margine radio, un data rate più elevato può ridurre l'airtime; al contrario, condizioni meno favorevoli possono richiedere impostazioni più robuste. L'algoritmo con cui il server decide gli adattamenti dipende dalla sua implementazione e non garantisce la ricezione di ogni pacchetto~\cite{lorawan-103}.
+
+\subsection{Comandi MAC}
+\label{sec:comandi-mac}
+
+I \emph{comandi MAC} sono messaggi di controllo impiegati dal dispositivo e dalla rete per gestire il collegamento, distinti dai dati destinati all'applicazione. In LoRaWAN 1.0.3 possono essere trasportati nel campo FOpts oppure nel FRMPayload con FPort uguale a zero, secondo le regole del formato del frame. Non devono quindi essere interpretati come misure o comandi applicativi ordinari~\cite{lorawan-103}.
+
+Un esempio è \emph{LinkADRReq}, con cui la rete richiede al dispositivo una configurazione comprendente data rate, potenza, canali e parametri di trasmissione. Il dispositivo risponde con \emph{LinkADRAns}, segnalando se gli elementi richiesti sono accettabili. Un altro esempio è \emph{RXParamSetupReq}, che permette di richiedere la modifica di parametri delle finestre di ricezione, inclusi l'offset del data rate di RX1 e la frequenza e il data rate di RX2. La relativa risposta \emph{RXParamSetupAns} riporta l'esito dei controlli~\cite{lorawan-103}.
+
+Una richiesta di configurazione non equivale quindi, da sola, a una modifica applicata con successo: occorre che il dispositivo riceva il comando, ne verifichi i parametri e invii la risposta prevista. Anche questo scambio dipende dalle opportunità di downlink e uplink disponibili. Nella simulazione, la rappresentazione di canali, adattamento e comandi MAC deve essere considerata insieme alle ipotesi del modello e alle funzionalità effettivamente implementate, che saranno esaminate nel Capitolo~\ref{chap:4}.
+
+\section{Simulazione di reti LoRaWAN}
+
+Il funzionamento di una rete LoRaWAN dipende dall'interazione fra numerosi elementi: posizione dei dispositivi e dei gateway, caratteristiche della propagazione, configurazione radio, frequenza delle trasmissioni e procedure del protocollo. Valutare tutte le combinazioni attraverso una rete fisica può richiedere tempo, dispositivi e condizioni ambientali difficili da controllare. La simulazione permette di costruire una rappresentazione di tali elementi e di osservarne il comportamento in scenari definiti, prima o a supporto delle prove sul campo~\cite{marini-lorawansim}.
+
+Uno scenario descrive, per esempio, quanti dispositivi e gateway partecipano alla rete, dove si trovano e quali parametri utilizzano. Si possono quindi confrontare configurazioni diverse: mantenendo invariati gli altri elementi, si può studiare come cambia il risultato variando il numero di dispositivi, la frequenza degli uplink o la disposizione dei gateway. Un confronto di questo tipo aiuta a comprendere l'effetto delle scelte considerate, senza implicare che ogni risultato sia direttamente trasferibile a una rete reale.
+
+Una tecnica impiegata per rappresentare queste reti è la \emph{simulazione a eventi discreti}. In questo approccio lo stato del sistema viene aggiornato quando si verificano eventi rilevanti, come l'inizio o il completamento di una trasmissione, l'apertura di una finestra di ricezione o l'arrivo di un messaggio. Gli eventi sono associati a istanti del tempo simulato e vengono elaborati secondo il loro ordinamento temporale. Il tempo simulato rappresenta l'evoluzione dello scenario e deve essere distinto dal tempo effettivamente impiegato dal computer per eseguire la simulazione~\cite{marini-lorawansim}.
+
+Per valutare uno scenario si possono osservare sia i singoli eventi sia indicatori aggregati. Esempi sono il numero di trasmissioni, le ricezioni riuscite, i pacchetti persi e le collisioni rilevate. La definizione di una metrica è importante quanto il suo valore: per interpretare una percentuale di successo occorre sapere, ad esempio, quali messaggi sono inclusi e se una trasmissione ricevuta da più gateway viene conteggiata una o più volte. Le metriche permettono di confrontare scenari solo quando sono calcolate con criteri compatibili.
+
+I risultati dipendono dalle ipotesi del modello. Un simulatore può approssimare la propagazione radio, rappresentare soltanto alcune fonti di interferenza oppure implementare un sottoinsieme delle procedure previste dal protocollo. Anche una topologia dettagliata non elimina queste approssimazioni. Di conseguenza, una comunicazione riuscita nella simulazione non garantisce la ricezione sul campo, così come una perdita simulata non dimostra che la stessa trasmissione fallirebbe necessariamente in un ambiente reale. La validità delle conclusioni richiede di esplicitare modello, configurazione e limiti, e, quando possibile, di confrontare il comportamento con misure o sistemi di riferimento~\cite{marini-lorawansim}.
+
+La riproducibilità richiede inoltre di conservare la configurazione dello scenario e le condizioni dell'esecuzione. Se il modello comprende scelte casuali, registrare il valore iniziale del generatore, o \emph{seed}, aiuta a ripetere le stesse scelte a parità delle altre condizioni. Un singolo seed descrive però una sola realizzazione: per valutare la variabilità può essere necessario ripetere l'esperimento con seed differenti.
+
+La simulazione può anche essere affiancata a prove di interoperabilità con componenti software esterni, come un network server. Tali prove verificano lo scambio dei messaggi e la compatibilità dei protocolli nel contesto configurato; non costituiscono, da sole, una misura della propagazione radio fisica. Nel seguito dell'elaborato saranno presentati il problema affrontato e la piattaforma sviluppata, per poi descrivere le scelte del motore e la verifica sperimentale dei comportamenti effettivamente supportati.

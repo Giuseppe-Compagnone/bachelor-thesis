@@ -1,0 +1,118 @@
+\chapter{Progettazione della piattaforma}
+\label{chap:3}
+LWN Simulator v2 permette di configurare una rete, avviare una simulazione e consultarne gli esiti attraverso la stessa interfaccia. Per realizzare questo percorso, la piattaforma combina il motore che rappresenta la rete con i componenti che gestiscono le configurazioni, coordinano le esecuzioni e rendono disponibili i risultati. Il capitolo descrive il modo in cui questi componenti cooperano, dalla richiesta dell'utente alla consultazione dello storico. Le scelte relative al tempo simulato, al modello radio e al protocollo sono approfondite nel Capitolo~\ref{chap:4}.
+
+\section{Architettura generale e responsabilità dei componenti}
+\label{sec:architettura-piattaforma}
+
+L'architettura è organizzata attorno a tre responsabilità. Il \emph{frontend} presenta le informazioni e raccoglie le richieste dell'utente. Il \emph{backend} espone i servizi della piattaforma, accede ai dati persistenti e coordina la simulazione. Il \emph{motore} gestisce lo stato della rete durante l'esecuzione ed elabora gli eventi che lo modificano. La Figura~\ref{fig:architettura-piattaforma} mostra le quattro applicazioni del repository, i flussi in esecuzione e le dipendenze dai quattro pacchetti condivisi~\cite{lwn-v2}.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[
+    >=Stealth,
+    blocco/.style={draw=black!65, fill=black!4, rounded corners=2pt,
+      align=center, text width=32mm, minimum height=11mm, font=\small},
+    esterno/.style={blocco, fill=white, dashed},
+    flusso/.style={->, semithick},
+    scambio/.style={<->, semithick},
+    testo/.style={font=\scriptsize, align=center, inner sep=2pt}
+  ]
+    \node[blocco] (desktop) at (2.05,0) {\texttt{apps/desktop}\\Electron};
+    \node[blocco] (frontend) at (6.85,0) {\texttt{apps/frontend}\\Interfaccia Next.js};
+    \node[esterno] (browser) at (11.7,0) {Browser};
+    \node[blocco] (launcher) at (2.05,-2.05) {\texttt{apps/launcher}\\Schermata di connessione};
+    \node[blocco] (sdk) at (6.85,-2.05) {\texttt{packages/sdk}\\Client API e\\provider React};
+    \node[blocco] (backend) at (6.85,-4.25) {\texttt{apps/backend}\\API e servizi Go};
+    \node[esterno] (storage) at (11.7,-4.25) {File di profilo\\e storico};
+    \node[blocco] (engine) at (6.85,-6.45) {{\scriptsize\texttt{packages/engine}}\\Motore e I/O UDP};
+    \node[esterno] (udp) at (11.7,-6.45) {Gateway Bridge o\\packet forwarder};
+    \draw[flusso] (desktop) -- node[testo,above]{carica} (frontend);
+    \draw[flusso] (browser) -- node[testo,above]{esegue} (frontend);
+    \draw[scambio] (desktop) -- node[testo,right=2pt]{caricamento\\e IPC} (launcher);
+    \draw[flusso] (frontend) -- node[testo,right=2pt]{usa} (sdk);
+    \draw[scambio] (sdk) -- node[testo,right=2pt]{HTTP e WebSocket} (backend);
+    \draw[flusso] (desktop.west) -- (0,0) -- (0,-4.25) --
+      node[testo,midway,above]{avvia il processo locale} (backend.west);
+    \draw[scambio] (backend) -- node[testo,above]{lettura e\\scrittura} (storage);
+    \draw[scambio] (backend) -- node[testo,right=2pt]{chiamate Go\\ed eventi} (engine);
+    \draw[scambio] (engine) -- node[testo,above]{Semtech\\UDP} (udp);
+  \end{tikzpicture}
+
+  \medskip
+  {\small
+  \begin{tabular}{@{}p{0.41\linewidth}p{0.53\linewidth}@{}}
+    \hline
+    \textbf{Pacchetto condiviso} & \textbf{Moduli che lo dichiarano} \\
+    \hline
+    \texttt{packages/ui-components} & \texttt{frontend}, \texttt{launcher} \\
+    \texttt{packages/sdk} & \texttt{frontend}, \texttt{launcher}, \texttt{ui-components} \\
+    \texttt{packages/contracts} & TS: \texttt{frontend}, \texttt{sdk}, \texttt{ui-components}\\
+    & Go: \texttt{backend}, \texttt{engine} \\
+    \texttt{packages/engine} & \texttt{backend} (Go) \\
+    \hline
+  \end{tabular}}
+
+  \caption{Architettura di LWN Simulator v2. Lo schema mostra i collegamenti in esecuzione. La tabella riporta i moduli che dichiarano una dipendenza verso ciascun pacchetto condiviso. Elaborazione propria.}
+  \label{fig:architettura-piattaforma}
+\end{figure}
+
+L'interfaccia consente di gestire dispositivi e gateway, controllare l'esecuzione e visualizzare lo stato e gli eventi. Può essere usata da un browser o all'interno dell'applicazione desktop. In quest'ultima modalità l'utente sceglie se avviare il backend incluso nella distribuzione o collegarsi a uno già in esecuzione su un'altra macchina. In entrambi i casi, quando più client si collegano alla stessa istanza, il backend coordina le loro richieste e distribuisce gli aggiornamenti sullo stato condiviso.
+
+Il backend collega la configurazione di uno scenario alla sua esecuzione. Quando riceve una richiesta di avvio, recupera dal profilo selezionato i dati necessari, verifica che l'operazione sia compatibile con lo stato corrente e avvia il motore con la configurazione prevista. Durante l'esecuzione rende disponibili lo stato e gli eventi prodotti e gestisce la registrazione dello storico, così da poter consultare i dati dell'esecuzione dopo l'arresto.
+
+Il motore fornisce al backend un'interfaccia Go per controllare l'esecuzione e accedere alle informazioni prodotte. Al suo interno mantiene lo stato operativo di dispositivi e gateway, avanza il tempo simulato ed elabora gli eventi radio e di protocollo. La distinzione tra configurazione persistente e stato operativo permette, ad esempio, di usare la stessa configurazione di un dispositivo in più prove, ciascuna con il proprio stato di esecuzione e il proprio registro degli eventi.
+
+\section{Backend, API e contratti condivisi}
+
+Il backend è un servizio scritto in Go che espone le operazioni della piattaforma tramite un'API HTTP. Le richieste che operano sui dati di uno scenario identificano il profilo nel percorso. Alcune informazioni hanno invece portata globale. Lo stato di attività della simulazione, ad esempio, interessa l'intera istanza del backend, poiché una simulazione avviata su un profilo occupa il motore anche per gli altri. Questa distinzione consente ai client di operare sulla configurazione selezionata e di conoscere lo stato della risorsa che condividono~\cite{lwn-v2}.
+
+Il percorso di una richiesta coinvolge tre parti. Lo strato HTTP associa il metodo e il percorso all'operazione, decodifica il corpo JSON quando previsto e controlla i dati ricevuti. I servizi applicativi applicano le regole che dipendono dallo stato corrente e coordinano le operazioni sul motore e sull'archivio. I componenti di accesso ai dati si occupano della lettura e della scrittura delle configurazioni. In questo modo, per verificare una regola di avvio si può esercitare il servizio applicativo, mentre un test sullo strato HTTP può controllare come una richiesta viene interpretata e quale risposta riceve il client.
+
+Le strutture dei dati scambiati sono definite in schemi OpenAPI condivisi. A partire dagli stessi schemi il progetto genera i tipi Go usati dal backend e i tipi TypeScript usati dall'SDK della piattaforma, che fornisce ai client le operazioni per accedere al servizio. Un campo come il seed della simulazione ha così una rappresentazione concordata ai due estremi dello scambio. I tipi generati rendono esplicita la struttura dei messaggi nel codice. Il backend controlla i dati in ingresso durante l'esecuzione e applica separatamente le regole che richiedono di conoscere lo stato del sistema~\cite{lwn-v2}.
+
+L'avvio della simulazione mostra il ruolo di questi controlli. Il client invia una richiesta \texttt{POST} al percorso di avvio del profilo, con una configurazione che può includere un seed. Il gestore HTTP converte il JSON nella struttura Go corrispondente e, dopo la validazione, passa il controllo al servizio di simulazione. Il servizio verifica che nessuna esecuzione occupi già il backend, recupera i dispositivi e i gateway del profilo e controlla che almeno uno di essi sia attivo. Se le condizioni sono soddisfatte, inizializza il motore e restituisce uno \emph{snapshot}, ossia una rappresentazione dello stato della simulazione al momento della risposta. Una richiesta formalmente corretta può comunque entrare in conflitto con un'esecuzione già in corso. In tal caso il backend restituisce un errore HTTP che il client può gestire e mostrare all'utente.
+
+Lo snapshot risponde alla richiesta di avvio. Gli aggiornamenti successivi, come un cambio di stato o la comparsa di nuovi eventi, raggiungono i client collegati mediante il canale in tempo reale descritto più avanti nel capitolo.
+
+\section{Interfaccia utente e applicazione desktop}
+
+L'interfaccia è realizzata con React e Next.js e organizza il lavoro dell'utente in tre aree principali. Nell'area hardware si configurano dispositivi, gateway e collegamento al Gateway Bridge. La dashboard di simulazione riunisce i controlli di esecuzione, la mappa della rete e gli indicatori aggiornati durante la prova. Lo storico permette di tornare a un'esecuzione conclusa e consultare gli eventi associati agli elementi della rete. La selezione del profilo è disponibile nella barra di navigazione, poiché determina lo scenario a cui si riferiscono le operazioni nelle diverse aree~\cite{lwn-v2}.
+
+La separazione rispecchia le fasi di una prova. Durante la preparazione, l'utente definisce gli elementi della rete e i relativi parametri. Durante l'esecuzione, può osservare l'attività e intervenire con i comandi disponibili. Al termine, può consultare gli eventi registrati per ricostruire, ad esempio, la sequenza di comunicazioni di un dispositivo. L'interfaccia adatta i controlli allo stato restituito dal backend. Se una simulazione è già attiva su un altro profilo, il comando di avvio viene disabilitato e l'utente riceve un'indicazione sul motivo.
+
+Le schermate utilizzano componenti grafici condivisi, come campi di input, tabelle e finestre di dialogo, per mantenere coerenti le interazioni tra le diverse aree. L'SDK mette a disposizione i servizi con cui recuperare configurazioni, inviare comandi e ricevere aggiornamenti. I componenti React usano tali servizi per accedere ai dati e concentrano la propria logica sulla presentazione e sull'interazione con l'utente.
+
+L'edizione desktop utilizza Electron per mostrare la stessa interfaccia in una finestra nativa. All'apertura, una schermata di connessione consente di scegliere tra avviare il backend distribuito con l'applicazione e collegarsi a un'istanza esistente. Nel primo caso Electron avvia il backend come processo locale, attende che sia disponibile e apre l'interfaccia all'indirizzo locale. Nel secondo caso verifica la connessione all'indirizzo indicato e carica l'interfaccia servita dal backend remoto~\cite{lwn-v2}.
+
+Il launcher comunica con il processo principale di Electron tramite IPC (\emph{inter-process communication}) per richiedere la connessione locale o remota. Nelle distribuzioni, il backend serve l'esportazione statica del frontend. Il browser e la finestra Electron caricano quindi la stessa interfaccia. Entrambe le modalità accedono ai servizi descritti nella sezione precedente. La modalità locale riunisce interfaccia e backend sulla stessa macchina. La connessione remota consente invece di accedere a uno scenario gestito da un'altra istanza, anche insieme ad altri client. La sezione seguente descrive come questi client ricevono gli aggiornamenti della simulazione.
+
+\section{Comunicazione in tempo reale tra client e server}
+
+Quando più client utilizzano la stessa istanza del backend, ciascuno deve poter osservare anche gli effetti delle operazioni avviate dagli altri. Per esempio, se un utente mette in pausa una simulazione da un browser, chi segue la stessa esecuzione dall'applicazione desktop deve vedere il cambio di stato. L'API HTTP gestisce i comandi e il recupero dei dati, mentre una connessione WebSocket permette al backend di inviare aggiornamenti ai client man mano che diventano disponibili~\cite{lwn-v2}.
+
+Il backend raccoglie le notifiche prodotte dai servizi applicativi in un punto comune di distribuzione e le inoltra alle connessioni iscritte. I messaggi indicano il tipo di aggiornamento e, quando pertinente, il profilo o l'esecuzione a cui si riferiscono. Il sistema può così distinguere aggiornamenti relativi a un singolo scenario, come una modifica a un dispositivo, da aggiornamenti di interesse comune, come la variazione dello stato di attività del backend. I servizi del client utilizzano queste informazioni per aggiornare le viste interessate.
+
+La frequenza degli eventi può superare quella con cui è utile aggiornare la dashboard. Il client raggruppa quindi gli eventi ricevuti a breve distanza e applica periodicamente l'ultimo snapshot disponibile insieme agli eventi accumulati. Sul server, ogni connessione dispone di una coda di dimensione limitata. Se la coda si riempie, un aggiornamento può essere omesso per evitare che un client lento ritardi l'esecuzione della simulazione o le operazioni degli altri client~\cite{lwn-v2}.
+
+Quando la connessione si interrompe in modo inatteso, il client tenta di ristabilirla automaticamente. La vista che mostra il dettaglio di una simulazione può allora richiedere via HTTP gli eventi successivi all'ultimo numero di sequenza osservato e unire la risposta agli eventi già visualizzati. La consultazione dello storico si basa quindi sui dati registrati dal backend, mentre il canale WebSocket permette di seguire l'attività mentre si svolge.
+
+\section{Profili e persistenza delle configurazioni}
+
+Un profilo rappresenta una configurazione di rete riutilizzabile. Riunisce i dispositivi, i gateway, le impostazioni del Gateway Bridge e lo storico delle simulazioni associato alla rete. Il backend assegna a ogni profilo un identificativo univoco e utilizza il nome scelto dall'utente per presentarlo nell'interfaccia. L'identificativo resta stabile quando il profilo viene rinominato, così i riferimenti ai dati e i percorsi dell'API continuano a individuare la stessa configurazione~\cite{lwn-v2}.
+
+Il backend mantiene un indice dei profili e conserva i dati di ciascuno in una directory identificata dal relativo UUID. I dispositivi e i gateway sono memorizzati in file JSON distinti. Quando aggiorna uno di questi file, il backend scrive i dati in un file temporaneo e sostituisce il precedente al termine della scrittura. Questa procedura riduce il rischio di lasciare una configurazione incompleta in seguito a un'interruzione durante il salvataggio.
+
+La selezione del profilo stabilisce quali configurazioni e quale storico mostrare al client. Se l'utente passa a un altro profilo mentre è in corso una simulazione, l'esecuzione rimane associata al profilo da cui è stata avviata. La separazione dei dati rende quindi possibile lavorare con più scenari sullo stesso backend, rispettando il vincolo di una sola esecuzione attiva.
+
+Per trasferire una rete, il backend può raccogliere configurazioni e storico in un unico archivio JSON, provvisto di un identificatore di formato e di una versione. Durante l'importazione verifica la compatibilità del formato e la validità dei dati, quindi crea un nuovo profilo con un proprio UUID. Gli identificativi di dispositivi e gateway vengono conservati, così gli eventi importati continuano a riferirsi agli stessi elementi dello scenario. Un'esecuzione che risultava in corso al momento dell'esportazione viene acquisita nello storico come arrestata. L'archivio permette così di trasferire lo scenario e consultare le prove precedenti~\cite{lwn-v2}.
+
+\section{Eventi, metriche e storico delle simulazioni}
+
+Durante una simulazione il motore produce eventi che descrivono ciò che accade nella rete. L'avvio di una trasmissione, l'apertura di una finestra di ricezione e il rilevamento di una collisione sono esempi di eventi distinti. Ogni evento riporta il tipo, il tempo simulato e un numero di sequenza che ne determina la posizione nel flusso. Quando l'informazione è disponibile, l'evento include anche gli identificativi del dispositivo e del gateway coinvolti. Questi riferimenti consentono di consultare sia la cronologia complessiva sia quella di un singolo elemento della rete~\cite{lwn-v2}.
+
+Le metriche sintetizzano l'andamento dell'esecuzione. La dashboard espone, tra gli altri valori, i contatori delle trasmissioni e delle perdite radio. L'indicatore di successo dei pacchetti è calcolato come il rapporto tra il contatore degli uplink riusciti e il contatore degli uplink totali. Quando il secondo contatore è ancora pari a zero, il motore restituisce zero come valore dell'indicatore. Prima del primo uplink, lo zero indica quindi assenza di osservazioni. A esecuzione conclusa, uno zero con denominatore positivo indica che nessuno degli uplink conteggiati risulta riuscito.
+
+Il backend conserva un riepilogo di ciascuna esecuzione e archivia gli eventi in un file separato, con un oggetto JSON per riga. Questa struttura permette di aggiungere gli eventi progressivamente e di consultare il riepilogo senza caricare l'intera cronologia. Nella vista di dettaglio gli eventi possono essere richiesti per intervallo di sequenza e filtrati per dispositivo o gateway. Lo stesso numero di sequenza consente al client di riprendere la lettura dal punto raggiunto, come nel caso di riconnessione descritto nella sezione precedente~\cite{lwn-v2}.
+
+Lo storico rende consultabili le osservazioni anche dopo l'arresto della simulazione. L'utente può esportare una singola esecuzione in JSON o più esecuzioni in un archivio ZIP. Può così conservare i dati di una prova, esaminarli con strumenti esterni e confrontarli con quelli di altre esecuzioni. Il capitolo successivo descrive come il motore genera gli eventi da cui derivano queste osservazioni.

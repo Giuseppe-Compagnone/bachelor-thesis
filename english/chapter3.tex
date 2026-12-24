@@ -1,0 +1,118 @@
+\chapter{Platform design}
+\label{chap:3}
+LWN Simulator v2 provides one interface for configuring a network, running a simulation and reviewing results. It combines a network simulation engine with components that manage configurations, coordinate runs and expose results. This chapter traces their interaction from the user's request to a review of run history. Chapter~\ref{chap:4} examines simulated time, the radio model and the protocol.
+
+\section{Architecture and component responsibilities}
+\label{sec:architettura-piattaforma}
+
+The architecture divides responsibilities among three components. The \emph{frontend} displays information and collects requests. The \emph{backend} exposes platform services, accesses persistent data and coordinates the simulation. The \emph{engine} maintains network state during a run and processes events that change it. Figure~\ref{fig:architettura-piattaforma} shows the four applications in the repository, their runtime interactions and their dependencies on four shared packages~\cite{lwn-v2}.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[
+    >=Stealth,
+    blocco/.style={draw=black!65, fill=black!4, rounded corners=2pt,
+      align=center, text width=32mm, minimum height=11mm, font=\small},
+    esterno/.style={blocco, fill=white, dashed},
+    flusso/.style={->, semithick},
+    scambio/.style={<->, semithick},
+    testo/.style={font=\scriptsize, align=center, inner sep=2pt}
+  ]
+    \node[blocco] (desktop) at (2.05,0) {\texttt{apps/desktop}\\Electron};
+    \node[blocco] (frontend) at (6.85,0) {\texttt{apps/frontend}\\Next.js interface};
+    \node[esterno] (browser) at (11.7,0) {Browser};
+    \node[blocco] (launcher) at (2.05,-2.05) {\texttt{apps/launcher}\\Connection screen};
+    \node[blocco] (sdk) at (6.85,-2.05) {\texttt{packages/sdk}\\API client and\\React providers};
+    \node[blocco] (backend) at (6.85,-4.25) {\texttt{apps/backend}\\Go API \& services};
+    \node[esterno] (storage) at (11.7,-4.25) {Profile files\\and history};
+    \node[blocco] (engine) at (6.85,-6.45) {{\scriptsize\texttt{packages/engine}}\\Engine, UDP I/O};
+    \node[esterno] (udp) at (11.7,-6.45) {Gateway Bridge or\\packet forwarder};
+    \draw[flusso] (desktop) -- node[testo,above]{loads} (frontend);
+    \draw[flusso] (browser) -- node[testo,above]{runs} (frontend);
+    \draw[scambio] (desktop) -- node[testo,right=2pt]{loading\\and IPC} (launcher);
+    \draw[flusso] (frontend) -- node[testo,right=2pt]{uses} (sdk);
+    \draw[scambio] (sdk) -- node[testo,right=2pt]{HTTP + WebSocket} (backend);
+    \draw[flusso] (desktop.west) -- (0,0) -- (0,-4.25) --
+      node[testo,midway,above]{starts local process} (backend.west);
+    \draw[scambio] (backend) -- node[testo,above]{read and\\write} (storage);
+    \draw[scambio] (backend) -- node[testo,right=2pt]{Go calls\\and events} (engine);
+    \draw[scambio] (engine) -- node[testo,above]{Semtech\\UDP} (udp);
+  \end{tikzpicture}
+
+  \medskip
+  {\small
+  \begin{tabular}{@{}p{0.41\linewidth}p{0.53\linewidth}@{}}
+    \hline
+    \textbf{Shared package} & \textbf{Modules declaring a dependency} \\
+    \hline
+    \texttt{packages/ui-components} & \texttt{frontend}, \texttt{launcher} \\
+    \texttt{packages/sdk} & \texttt{frontend}, \texttt{launcher}, \texttt{ui-components} \\
+    \texttt{packages/contracts} & TS: \texttt{frontend}, \texttt{sdk}, \texttt{ui-components}\\
+    & Go: \texttt{backend}, \texttt{engine} \\
+    \texttt{packages/engine} & \texttt{backend} (Go) \\
+    \hline
+  \end{tabular}}
+
+  \caption{LWN Simulator v2 architecture. The diagram shows runtime connections. The table lists the modules that declare a dependency on each shared package. Author's illustration.}
+  \label{fig:architettura-piattaforma}
+\end{figure}
+
+Users can manage devices and gateways, control a simulation and inspect its state and events in either a browser or the desktop application. Desktop users can start the bundled backend or connect to an instance running on another machine. In either case, the backend coordinates requests from clients sharing the instance and distributes state updates.
+
+The backend connects a scenario's configuration to its execution. On receiving a start request, it retrieves the necessary data from the selected profile, checks whether the current state allows the operation and starts the configured engine. During execution, it exposes state and events and records the history for inspection after the run ends.
+
+The engine provides a Go interface through which the backend controls execution and accesses results. Internally it maintains device and gateway state, advances simulated time and processes radio and protocol events. Separating persistent configuration from operational state allows successive experiments to reuse a device configuration while maintaining independent runtime state and event logs.
+
+\section{Backend, API and shared contracts}
+
+The backend is a Go service exposing platform operations through an HTTP API. Requests for scenario data identify the profile in the path. Other information applies globally. In particular, a simulation running under one profile occupies the engine for the entire backend instance. Clients can therefore work with their selected configuration while monitoring the shared resource~\cite{lwn-v2}.
+
+A request passes through three layers. The HTTP layer maps the method and path to an operation, decodes a JSON body where appropriate and checks incoming data. Application services apply state-dependent rules and coordinate the engine and storage. Data access components read and write configurations. This separation allows a service test to check a start rule and an HTTP test to examine request interpretation and the response sent to the client.
+
+Shared OpenAPI schemas define the exchanged data. The project generates Go types for the backend and TypeScript types for the platform SDK from the same schemas. Clients access the service through the SDK. A field such as the simulation seed therefore has an agreed representation at both ends. Generated types express message structure in code. The backend validates input at runtime and separately applies rules that require knowledge of system state~\cite{lwn-v2}.
+
+Starting a simulation illustrates these checks. The client sends a \texttt{POST} request to the profile's start endpoint with a configuration that may include a seed. The HTTP handler converts the JSON to the corresponding Go structure, validates it and calls the simulation service. The service checks that no other simulation is active on that backend instance, retrieves the profile's devices and gateways and verifies that at least one is active. If these conditions hold, it initializes the engine and returns a \emph{snapshot} of simulation state at response time. A well-formed request may still conflict with an existing run. In that case the backend returns an HTTP error that the client can handle and display.
+
+The snapshot answers the start request. Subsequent state changes and new events reach connected clients over the real-time channel described later in this chapter.
+
+\section{User interface and desktop application}
+
+The React and Next.js interface has three main areas. In the hardware area, users configure devices, gateways and the connection to Gateway Bridge. The simulation dashboard combines controls, a network map and live indicators. The history view lets users revisit completed runs and inspect events for individual network elements. The navigation bar contains the profile selector because the selected scenario applies across all three areas~\cite{lwn-v2}.
+
+These areas correspond to the stages of an experiment. Users first define network elements and parameters, then monitor activity and issue commands during the run. Afterward, the recorded events let them reconstruct a device's communication sequence. Controls reflect backend state. For instance, if another profile has an active simulation, the interface disables the start command and explains why.
+
+Shared input fields, tables and dialogs keep interactions consistent across screens. SDK services retrieve configurations, send commands and receive updates. React components use these services for data access, leaving their own logic focused on presentation and user interaction.
+
+The desktop edition uses Electron to display the same interface in a native window. A connection screen offers a choice between starting the bundled backend and connecting to an existing instance. In local mode, Electron starts a backend process, waits for it to become available and opens the local address. In remote mode it checks the supplied address and loads the interface served by the remote backend~\cite{lwn-v2}.
+
+The launcher uses IPC (\emph{inter-process communication}) to request a local or remote connection from Electron's main process. In packaged releases, the backend serves a static export of the frontend. The browser and Electron window load the same interface and access the services described above. Local mode runs the interface and backend on one machine. Remote mode allows several clients to access a scenario managed by another instance. The next section describes how these clients receive updates.
+
+\section{Real-time client--server communication}
+
+Clients sharing a backend must see the effects of each other's actions. If a browser user pauses a simulation, a desktop user following the same run should see the change. The HTTP API handles commands and data retrieval. A WebSocket connection lets the backend send updates as they become available~\cite{lwn-v2}.
+
+The backend collects notifications from application services at a common distribution point and forwards them to subscribed connections. Messages identify the update type and, where applicable, the profile or run. This distinguishes scenario-specific changes such as a device edit from shared information such as backend activity. Client services use these details to refresh the affected views.
+
+Events may arrive faster than useful dashboard refreshes. The client groups events that arrive in quick succession and periodically applies the latest available snapshot together with accumulated events. Each server connection has a bounded queue. If it fills, the server may skip an update to prevent a slow client from delaying the simulation or other clients~\cite{lwn-v2}.
+
+After an unexpected interruption, the client automatically attempts to reconnect. The run detail view can then request events after the last observed sequence number over HTTP and merge them with those already displayed. The backend's recorded data supports historical queries, while WebSocket updates provide a live view.
+
+\section{Profiles and configuration storage}
+
+A profile represents a reusable network configuration. It groups devices, gateways, Gateway Bridge settings and the simulation history for that network. The backend assigns a unique identifier and displays the name chosen by the user. Renaming preserves the identifier, so data references and API paths continue to identify the same configuration~\cite{lwn-v2}.
+
+The backend maintains a profile index and stores each profile in a directory named by its UUID. Devices and gateways reside in separate JSON files. During an update, the backend writes a temporary file and replaces the previous file once writing finishes. This reduces the risk of leaving a partial configuration if saving is interrupted.
+
+The selected profile determines which configurations and history a client sees. Switching profiles during a simulation leaves the run associated with its original profile. Users can therefore work with several scenarios on one backend while keeping only one simulation active at a time.
+
+To transfer a network, the backend can package configuration and history in a single JSON archive with a format identifier and version. On import, the backend checks format compatibility and data validity before creating a profile with a new UUID. Device and gateway identifiers remain unchanged so imported events still refer to the correct elements. A run active at export appears as stopped in the imported history. The archive thus transfers the scenario together with previous experiments~\cite{lwn-v2}.
+
+\section{Events, metrics and simulation history}
+
+The engine generates distinct events for actions such as starting a transmission, opening a receive window and detecting a collision. Each event records its type, simulated time and sequence number, which determines its position in the stream. Device and gateway identifiers are included when available, allowing inspection of the full timeline or the history of one network element~\cite{lwn-v2}.
+
+Metrics summarize the run. The dashboard includes counters for transmissions and radio losses. The packet success rate is the ratio of successful uplinks to total uplinks. When the denominator is zero, the engine returns zero. Before the first uplink, this indicates an absence of observations. At the end of a run with a positive denominator, zero means that none of the counted uplinks succeeded.
+
+The backend keeps a summary for each run and stores events separately as one JSON object per line. The backend can therefore append events as they occur and retrieve a summary without loading the entire history. The detail view supports sequence ranges and device or gateway filters. Sequence numbers also let the client resume reading after a reconnection as described above~\cite{lwn-v2}.
+
+Users can review observations after stopping a simulation and export one run as JSON or several runs as a ZIP archive. They can retain results, analyze them with external tools and compare experiments. The next chapter describes how the engine generates the events behind these observations.

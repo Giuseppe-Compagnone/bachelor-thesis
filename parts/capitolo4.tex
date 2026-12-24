@@ -1,0 +1,156 @@
+\chapter{Il motore di simulazione}
+\label{chap:4}
+Il motore di simulazione determina come cambia lo stato della rete a partire dalla configurazione di uno scenario. Quando un dispositivo trasmette, ad esempio, il motore rappresenta l'occupazione del canale, valuta le condizioni di ricezione e programma le operazioni successive. Gli eventi prodotti rendono osservabili queste decisioni e alimentano le metriche e lo storico descritti nel capitolo precedente. Questo capitolo esamina dapprima il ciclo di vita del motore e il modello temporale, quindi approfondisce la gestione delle sessioni, il modello radio, il trattamento dei frame e lo scambio di pacchetti con sistemi esterni.
+
+\section{Architettura e ciclo di vita del motore}
+\label{sec:ciclo-vita-motore}
+
+Il motore è un modulo Go utilizzato dal backend attraverso un'interfaccia pubblica. Il servizio applicativo gli passa la configurazione della simulazione e quella dei dispositivi e dei gateway del profilo. Il motore costruisce il registro degli elementi della rete e mantiene lo stato necessario all'esecuzione, come le sessioni dei dispositivi, le trasmissioni in corso e i contatori. Un orologio fornisce il riferimento temporale e uno \emph{scheduler} conserva le operazioni da eseguire. Gli adattatori dei gateway gestiscono i collegamenti con l'esterno quando richiesti dallo scenario~\cite{lwn-v2}.
+
+Il ciclo di vita inizia in uno stato di attesa. All'avvio il motore passa allo stato di esecuzione, registra gli eventi iniziali e, per una nuova simulazione, programma le prime attività dei dispositivi attivi. L'operazione iniziale dipende dallo stato del dispositivo. Un nodo OTAA che deve attivarsi programma una richiesta di join. Un nodo con sessione già disponibile può programmare un uplink. Le attività dei dispositivi sono coordinate da un ciclo di esecuzione comune. In questo modo le trasmissioni e le finestre di ricezione di nodi diversi vengono elaborate secondo lo stesso riferimento temporale.
+
+Quando riceve un comando di pausa, il motore sospende l'avanzamento del proprio orologio di esecuzione e conserva le operazioni nella coda. Il ciclo controlla lo stato prima di estrarre il prossimo evento, anche se la sua attesa era appena terminata. Questo controllo evita che un'operazione programmata venga avviata dopo il passaggio allo stato di pausa. Alla ripresa, il motore riattiva l'orologio e prosegue a partire dallo stato conservato.
+
+Il comando di arresto può essere impartito durante l'esecuzione o durante una pausa. Il motore segnala la terminazione al ciclo di esecuzione, chiude gli adattatori dei gateway e attende la conclusione delle attività di comunicazione associate. Infine pubblica l'evento di arresto. Le transizioni sono vincolate allo stato corrente. Ad esempio, il comando di ripresa è valido quando il motore è in pausa. Il backend coordina questi comandi a livello applicativo, mentre il motore applica le regole del proprio ciclo di vita~\cite{lwn-v2}.
+
+\section{Modello a eventi e gestione del tempo}
+
+Il motore rappresenta l'evoluzione della rete come una sequenza di eventi discreti. Ogni evento programmato identifica un'operazione da eseguire a un determinato istante simulato, come l'inizio di un uplink o il completamento di una trasmissione. Elaborare un evento può modificare lo stato della rete e produrre nuove operazioni. Quando inizia una trasmissione, ad esempio, il motore la registra tra quelle in corso e ne programma il completamento tenendo conto del tempo di occupazione del canale. Gli eventi registrati nello storico documentano le operazioni eseguite e i loro esiti.
+
+\subsection{Scheduler e ordinamento degli eventi}
+
+Lo \emph{scheduler} mantiene le operazioni in una coda di priorità implementata mediante un \emph{heap} binario. L'istante simulato costituisce il primo criterio di ordinamento. A parità di istante, precede l'evento con identificativo lessicograficamente minore. Un indice per identificativo permette inoltre di individuare un evento in coda quando occorre annullarlo~\cite{lwn-v2}.
+
+Il ciclo del motore osserva il primo evento della coda e attende che l'orologio raggiunga l'istante previsto. Se durante l'attesa viene inserito un evento precedente o cambia lo stato di esecuzione, il ciclo può essere risvegliato per riesaminare la situazione. Al momento dell'estrazione, il motore verifica che la simulazione sia ancora in esecuzione e che il primo evento risulti effettivamente pronto. Per esempio, se durante l'attesa di un evento previsto a \(8\,\mathrm{s}\) viene programmata un'operazione a \(6\,\mathrm{s}\), il ciclo ricalcola l'attesa a partire dal nuovo primo elemento.
+
+Durante l'elaborazione, l'istante programmato fornisce il riferimento temporale per gli eventi prodotti dall'operazione. In questo modo, se il sistema ospitante elabora un evento in lieve ritardo, le registrazioni generate dal suo trattamento possono comunque riportare l'istante previsto nel modello.
+
+\subsection{Tempo simulato, velocità e riproducibilità}
+
+Il tempo simulato misura l'avanzamento dello scenario a partire dall'avvio. Con l'orologio usato durante una simulazione interattiva, il fattore di velocità \(v\) stabilisce quanto avanza il tempo simulato rispetto al tempo trascorso sull'host. A velocità costante, un intervallo simulato \(\Delta t_{\mathrm{sim}}\) corrisponde a un'attesa reale nominale pari a \(\Delta t_{\mathrm{sim}}/v\). Ad esempio, a velocità \(2\times\) un evento previsto tra sei secondi simulati è atteso dopo circa tre secondi reali. Quando cambia la velocità, l'orologio conserva il tempo già accumulato e applica il nuovo fattore all'intervallo successivo. Con trasporti esterni il motore vincola la velocità a \(1\times\), poiché lo scambio coinvolge sistemi che operano secondo il proprio orologio~\cite{lwn-v2}.
+
+Nei test, un orologio manuale consente di avanzare il tempo per passi scelti dalla prova, ad esempio fino alla soglia di apertura di una finestra di ricezione. Il \emph{seed} agisce invece sulle scelte pseudocasuali del motore. Quando più dispositivi sono attivi, una di queste scelte distribuisce l'avvio delle loro prime trasmissioni nei rispettivi intervalli di invio, riducendo la concentrazione artificiale di pacchetti al tempo zero. Il seed controlla il generatore del modello, mentre gli identificativi degli eventi vengono generati separatamente. Poiché lo scheduler usa tali identificativi per ordinare eventi simultanei, due esecuzioni con lo stesso seed possono differire nell'ordine degli eventi a parità di istante. In una prova con gateway o server esterni, anche gli istanti di arrivo dei messaggi dipendono dai sistemi collegati.
+
+\section{Modellazione dei dispositivi e delle sessioni}
+
+Il registro del motore associa a ogni dispositivo la configurazione dello scenario e una sessione operativa. La configurazione fornisce i valori di partenza, come la modalità di attivazione, la classe e i parametri radio. La sessione conserva i valori che evolvono durante l'esecuzione, tra cui indirizzo, chiavi disponibili, contatori di trama, data rate corrente e richieste in attesa. Questa struttura permette al motore di applicare a un nuovo evento gli effetti delle comunicazioni già avvenute. Ad esempio, una modifica del data rate applicata alla sessione può influenzare la trasmissione successiva~\cite{lwn-v2}.
+
+\subsection{Attivazione, stato e contatori}
+
+Per un dispositivo ABP, il motore inizializza la sessione con l'indirizzo e le chiavi configurati e la considera attiva fin dall'inizio. Un dispositivo OTAA deve invece completare la procedura di join prima di trasmettere dati LoRaWAN. Quando il motore elabora una richiesta di join, aggiorna il DevNonce, avvia la trasmissione e registra un tentativo pendente. Questo stato collega la richiesta alle operazioni successive.
+
+In uno scenario interno, se la richiesta raggiunge un gateway simulato, il motore può completare l'attivazione durante una finestra di ricezione, assegnare l'indirizzo e derivare le chiavi di sessione. Quando il traffico viene inoltrato a un server di rete esterno, il motore attende invece il relativo \emph{Join-Accept}. La risposta deve essere associabile a un tentativo ancora pendente e decodificabile con la chiave del dispositivo. Una volta accettata, la risposta fornisce i dati necessari per impostare l'indirizzo, derivare le chiavi di sessione e aggiornare i parametri di ricezione. Il motore può quindi programmare il primo uplink applicativo~\cite{lwn-v2}.
+
+I contatori delle trame in salita e in discesa sono mantenuti separatamente. Un nuovo uplink fa avanzare il contatore di salita. Nei tentativi di ritrasmissione dello stesso messaggio il motore conserva il riferimento all'uplink pendente e ne riutilizza il contatore. In questo modo può distinguere la ripetizione di un tentativo da una nuova trasmissione applicativa. Lo stato della sessione consente inoltre di rilevare un contatore inatteso per il messaggio in esame.
+
+\subsection{Uplink, downlink e comandi MAC}
+
+Un uplink può essere programmato in base all'intervallo di invio del dispositivo oppure richiesto durante l'esecuzione. Il motore usa lo stato della sessione per determinare i parametri di trasmissione e affida al modello radio la valutazione dell'esito. Per gli uplink confermati conserva le informazioni necessarie ad associare l'ACK al messaggio in attesa e a gestire gli eventuali nuovi tentativi.
+
+Le opportunità di consegna di un downlink dipendono dalla classe. Per la classe A, un downlink accodato può essere consegnato in RX1 o RX2 dopo un uplink. Il modello della classe B prevede opportunità associate ai \emph{ping slot}, mentre quello della classe C dispone di un percorso per programmare downlink senza attendere un nuovo uplink. Il motore registra gli esiti della consegna così che l'accodamento e la ricezione siano osservabili come momenti distinti~\cite{lwn-v2}.
+
+I comandi MAC possono aggiornare i parametri della sessione che il motore usa negli scambi successivi. Un comando relativo alle finestre di ricezione può, ad esempio, modificare i parametri radio di RX2. Nel percorso dei downlink esterni il motore estrae i comandi dalle opzioni della trama o dal payload riservato al controllo, verifica quelli supportati e prepara le risposte previste per gli uplink successivi. Le operazioni sulla sessione spiegano come il dispositivo reagisce a un messaggio. La sezione seguente descrive come il modello valuta la possibilità di riceverlo.
+
+\section{Modello radio e propagazione}
+
+Per ogni trasmissione in salita il motore individua i gateway virtuali candidati alla ricezione, stima la qualità del collegamento e calcola la durata di occupazione del canale. L'esito viene valutato quando lo scheduler elabora il completamento della trasmissione~\cite{lwn-v2}.
+
+\subsection{Copertura, RSSI e SNR}
+
+Il motore seleziona i gateway virtuali attivi entro la portata configurata per il dispositivo. Il filtro usa la distanza geografica. Per stimare la potenza ricevuta si considera poi il candidato più vicino includendo il dislivello. Il motore applica un modello di attenuazione in spazio libero:
+\[
+L_{\mathrm{dB}} = 32{,}44 + 20\log_{10}\!\left(\frac{f}{1\,\mathrm{MHz}}\right)
+ + 20\log_{10}\!\left(\frac{d}{1\,\mathrm{km}}\right),
+\]
+dove \(f\) è la frequenza e \(d\) è la distanza, limitata inferiormente a un metro. L'RSSI in dBm si ottiene sottraendo l'attenuazione alla potenza trasmessa. La differenza tra l'RSSI e il livello di rumore fisso di \(-120\,\mathrm{dBm}\) fornisce l'SNR in dB. Quando manca un gateway candidato, il motore registra valori convenzionali di \( -120\,\mathrm{dBm} \) e \( -30\,\mathrm{dB} \), che indicano l'assenza di un collegamento. In presenza di candidati, la stima è associata alla trasmissione e viene riportata per tutti i gateway candidati che risultano averla ricevuta. L'ipotesi di spazio libero lascia fuori gli effetti di ostacoli, vegetazione e riflessioni~\cite{lwn-v2}.
+
+\subsection{Airtime, collisioni e perdite}
+
+Per calcolare l'\emph{airtime}, il motore combina la durata del simbolo, introdotta nella Sezione~\ref{sec:lora-radio}, con il numero stimato di simboli del preambolo e della trama. L'istante di completamento si ottiene aggiungendo l'airtime all'istante di inizio. Il motore considera in corso la trasmissione durante quell'intervallo.
+
+Due trasmissioni vengono marcate come in collisione quando si sovrappongono, usano la stessa frequenza, larghezza di banda e spreading factor e condividono almeno un gateway candidato. Il modello applica la collisione alla trasmissione nel suo complesso. L'interferenza tra spreading factor diversi e la decodifica del segnale più forte in caso di sovrapposizione esulano da questa regola.
+
+Al completamento il motore verifica, nell'ordine, l'assenza di gateway candidati, la collisione e un SNR inferiore alla soglia associata allo spreading factor. In una fascia sopra la soglia può introdurre una perdita probabilistica, la cui probabilità diminuisce all'aumentare del margine di SNR. Se la trasmissione riesce, il motore genera un evento di ricezione per ciascun gateway candidato. In caso di perdita registra la causa rilevata~\cite{lwn-v2}.
+
+La Figura~\ref{fig:collisione-tempo} mostra come due eventi di inizio trasmissione possano impegnare lo stesso canale per una parte del rispettivo airtime.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[>=Stealth,font=\small,
+    blocco/.style={draw,rounded corners=2pt,align=center,inner sep=5pt},
+    nota/.style={font=\footnotesize,fill=white,inner sep=2pt}]
+
+    \node[anchor=east] at (0,1.7) {Nodo A};
+    \node[anchor=east] at (0,.8) {Nodo B};
+    \filldraw[fill=black!12] (.3,1.45) rectangle (5.7,1.95);
+    \filldraw[fill=black!12] (4.1,.55) rectangle (8.5,1.05);
+    \filldraw[fill=black!40] (4.1,1.45) rectangle (5.7,1.95);
+    \filldraw[fill=black!40] (4.1,.55) rectangle (5.7,1.05);
+    \draw[densely dashed] (4.1,.25) -- (4.1,2.1);
+    \draw[densely dashed] (5.7,.25) -- (5.7,2.1);
+    \node[above] at (4.9,2.1) {Sovrapposizione};
+    \draw[->] (.1,.16) -- (9.1,.16) node[below left]{Tempo simulato};
+  \end{tikzpicture}
+  \caption{Collisione nel modello con frequenza, banda e spreading factor uguali e almeno un gateway in comune. Le barre rappresentano gli intervalli di trasmissione. Il tratto scuro indica quando entrambi i nodi occupano il canale. Elaborazione propria.}
+  \label{fig:collisione-tempo}
+\end{figure}
+
+\subsection{Canali e piani regionali}
+
+Il piano regionale fornisce i canali di base e associa al data rate i parametri di modulazione, tra cui spreading factor e larghezza di banda. Il motore usa il data rate della sessione e, quando applicabile, tiene conto dei canali aggiunti o disabilitati durante lo scambio con la rete. La scelta usa il contatore della trama modulo il numero di canali della lista selezionata. La frequenza risultante influisce sia sull'attenuazione stimata sia sulla possibilità che due trasmissioni soddisfino il criterio di collisione~\cite{lwn-v2}.
+
+\section{Traffico RAW LoRa e LoRaWAN}
+
+Il motore rappresenta una trasmissione radio attraverso i byte inviati e i parametri fisici necessari a elaborarla, come frequenza, larghezza di banda e spreading factor. Su questa rappresentazione comune si innestano due percorsi. Nel caso LoRaWAN i byte costituiscono una trama del protocollo e vengono elaborati in relazione alla sessione del dispositivo. Nel caso RAW LoRa vengono trattati come dati opachi, il cui significato dipende dall'applicazione che li ha prodotti~\cite{lwn-v2}.
+
+\subsection{Trasmissione, ricezione e classificazione dei frame}
+
+La configurazione del dispositivo distingue il protocollo di trasmissione dalla modalità di ricezione. In trasmissione, un nodo RAW LoRa invia i byte del payload senza dover completare una procedura di join. Per un nodo LoRaWAN il motore costruisce la trama usando le informazioni richieste dal tipo di messaggio. Per un uplink di dati, ad esempio, utilizza l'indirizzo, il contatore e le chiavi della sessione.
+
+In ricezione, quando il protocollo del pacchetto è già indicato, il motore può usarlo per scegliere il percorso di elaborazione. Nel caso di un pacchetto proveniente dal trasporto del gateway senza tale indicazione, la classificazione può usare la modalità del dispositivo destinatario, se identificato. La modalità LoRaWAN richiede che il decodificatore riconosca la struttura della trama. La modalità RAW LoRa conserva il contenuto come sequenza di byte. In modalità automatica il motore prova prima la decodifica strutturale LoRaWAN e tratta come raw un contenuto non vuoto che non rispetta tale struttura~\cite{lwn-v2}.
+
+Il riconoscimento strutturale determina il percorso successivo. Per accettare una trama LoRaWAN occorrono anche i controlli previsti per quel messaggio, come l'associazione alla sessione e la verifica del codice di integrità (MIC). Se questi controlli falliscono, l'esito rimane quello di un messaggio LoRaWAN rifiutato. Un frame RAW LoRa ricevuto dal trasporto esterno privo di un riferimento a un dispositivo può invece essere registrato tra gli eventi del gateway, dove il contenuto è consultabile in esadecimale.
+
+La Figura~\ref{fig:classificazione-auto} segue un pacchetto in modalità automatica fino al punto in cui il motore ne determina il trattamento.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[>=Stealth,font=\small,
+    blocco/.style={draw,rounded corners=2pt,align=center,inner sep=5pt},
+    nota/.style={font=\footnotesize,fill=white,inner sep=2pt}]
+
+    \node[blocco] (a) at (0,0) {Il pacchetto ha la struttura di una trama LoRaWAN?};
+    \node[blocco] (b) at (-3,-1.7) {Registra i byte\\come RAW LoRa};
+    \node[blocco] (c) at (2.5,-1.7) {I controlli LoRaWAN\\per il messaggio riescono?};
+    \node[blocco] (d) at (.25,-3.45) {Rifiuta la trama};
+    \node[blocco] (e) at (4.4,-3.45) {Elabora il messaggio\\nello stack LoRaWAN};
+    \draw[->] (a.south) -- (b.north) node[pos=.52,nota]{No};
+    \draw[->] (a.south) -- (c.north) node[pos=.52,nota]{Sì};
+    \draw[->] (c.south) -- (d.north) node[midway,nota]{No};
+    \draw[->] (c.south) -- (e.north) node[midway,nota]{Sì};
+  \end{tikzpicture}
+  \caption{Ricezione automatica di un pacchetto non vuoto di protocollo non segnalato. Una trama riconosciuta come LoRaWAN segue i controlli previsti anche quando il loro esito porta allo scarto. Elaborazione propria.}
+  \label{fig:classificazione-auto}
+\end{figure}
+
+\subsection{Gestione e decodifica dei payload}
+
+Il simulatore distingue la rappresentazione del payload in ingresso dalla sua interpretazione. Un testo viene convertito in byte UTF-8. Se l'utente indica la codifica Base64, il motore ricava i byte dalla rappresentazione codificata. Questi byte costituiscono il contenuto da trasmettere e sono indipendenti dalla forma con cui vengono mostrati nei log.
+
+Per interpretare il contenuto applicativo di un uplink LoRaWAN, l'utente può configurare un codec JavaScript con una funzione \texttt{decodeUplink}. Il motore fornisce alla funzione i byte decifrati e la porta applicativa. La funzione può restituire dati strutturati, ad esempio il valore numerico di una misura ricavata da due byte. Il risultato arricchisce l'evento corrispondente nello storico. L'esecuzione dello script ha un limite temporale e gli errori di decodifica vengono riportati nell'evento. L'esito della ricezione e quello della decodifica applicativa restano distinti~\cite{lwn-v2}.
+
+\section{Integrazione con gateway e sistemi esterni}
+
+Gli adattatori dei gateway collegano gli eventi del motore ai pacchetti scambiati con l'esterno. Il simulatore può inoltrare le ricezioni prodotte dai propri gateway virtuali oppure scambiare datagrammi con un packet forwarder esterno. I due percorsi usano Semtech UDP, ma assegnano al simulatore ruoli diversi nella comunicazione~\cite{lwn-v2}.
+
+\subsection{Gateway virtuali e trasporto Semtech UDP}
+
+Per un gateway virtuale collegato a un bridge, l'adattatore rappresenta verso l'esterno il packet forwarder del gateway simulato. Quando il modello radio registra una ricezione, l'adattatore può inviare un datagramma \texttt{PUSH\_DATA} contenente i byte del frame e i metadati di ricezione, come frequenza, data rate e valori stimati di RSSI e SNR. Ogni gateway si identifica con il proprio EUI. L'adattatore invia inoltre messaggi \texttt{PULL\_DATA} periodici per mantenere disponibile il percorso di ritorno. Le richieste di trasmissione arrivano come \texttt{PULL\_RESP} e l'adattatore risponde tramite \texttt{TX\_ACK}. Quest'ultimo segnala l'esito della richiesta di trasmissione al livello del gateway. L'eventuale conferma del dispositivo appartiene allo scambio LoRaWAN~\cite{semtech-udp-forwarder,lwn-v2}.
+
+Quando lo scenario prevede un gateway di tipo \emph{Real}, il backend dispone invece di un listener UDP a cui il packet forwarder esterno può inviare i datagrammi. Il motore associa il traffico al gateway configurato e può utilizzare lo stesso collegamento per inviare richieste di downlink. La porta del listener identifica la destinazione dei pacchetti in ingresso nel simulatore. L'indirizzo e la porta del bridge identificano invece il servizio esterno verso cui inviano i gateway virtuali~\cite{lwn-v2}.
+
+\subsection{Gateway Bridge e interoperabilità con ChirpStack}
+
+ChirpStack Gateway Bridge traduce i messaggi del packet forwarder in un formato comune a ChirpStack e può scambiarli con il server di rete attraverso MQTT. In questa configurazione il motore produce il frame e simula la ricezione, il gateway virtuale lo inoltra via Semtech UDP e il bridge lo rende disponibile al server. Nel verso opposto, il bridge traduce le richieste di trasmissione del server in datagrammi diretti al gateway virtuale. Il motore può quindi elaborare la risposta come downlink, secondo il percorso descritto nella sezione sulla gestione delle sessioni~\cite{chirpstack-gateway-bridge,lwn-v2}.
+
+Una procedura OTAA illustra il ruolo dei componenti. Il nodo simulato trasmette una richiesta di join. Il server ChirpStack, sul quale il dispositivo deve essere configurato, verifica la richiesta e può inviare un \emph{Join-Accept} attraverso il bridge. Il motore elabora la risposta, aggiorna la sessione e può programmare un uplink applicativo. I due estremi dello scambio operano alla velocità di esecuzione reale. Poiché il tratto radio di questo scenario è simulato, le prove documentate nel Capitolo~\ref{chap:5} valutano l'interoperabilità software del collegamento e il comportamento del protocollo nelle configurazioni adottate.

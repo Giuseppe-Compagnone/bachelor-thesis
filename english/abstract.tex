@@ -1,0 +1,7 @@
+\chapter*{Abstract}
+
+Understanding how a LoRaWAN network behaves requires taking into account radio reception conditions, the state of the devices and the state of the protocol. Simulation makes it possible to vary the network configuration and observe the events that determine the outcome of each exchange.
+
+This thesis presents the design and development of LWN Simulator v2, which builds on the simulator developed by UniCT-ARSLab. The platform allows users to configure networks, monitor simulations as they run and review the event history. Its discrete-event engine models LoRaWAN and RAW LoRa traffic, channel occupancy and the effects of collisions. Virtual gateways can exchange messages with an external network server through Gateway Bridge.
+
+The evaluation includes automated tests, interoperability tests and measurements of engine performance. In a local ChirpStack testbed, the initial trial delivered four of the six application downlinks. After a correction to MAC command handling, all six were delivered. In a separate experiment with a manual clock, one virtual gateway and 2\,000 devices, the engine took a median of 364~ms to process 60 simulated seconds. These results describe software interoperability and engine processing time under the conditions tested.

@@ -1,0 +1,156 @@
+\chapter{The simulation engine}
+\label{chap:4}
+The engine determines how network state evolves from a scenario configuration. When a device transmits, for example, the engine models channel occupancy, evaluates reception conditions and schedules subsequent operations. The resulting events expose these decisions and feed the metrics and history described in the previous chapter. This chapter examines the engine lifecycle and timing model, then explores sessions, radio modeling, frame processing and packet exchange with external systems.
+
+\section{Engine architecture and lifecycle}
+\label{sec:ciclo-vita-motore}
+
+The engine is a Go module that the backend accesses through a public interface. The application service supplies the simulation configuration and the selected profile's device and gateway settings. The engine builds a registry of network elements and maintains runtime state, including device sessions, ongoing transmissions and counters. A clock provides a time reference and a \emph{scheduler} holds pending operations. Gateway adapters handle external connections when the scenario requires them~\cite{lwn-v2}.
+
+The engine is initially idle. When it receives a start command, it enters the running state, records the initial events and, for a new simulation, schedules the first activities of active devices. Each device's state determines its initial operation. An OTAA node awaiting activation schedules a join request. A node with an existing session can schedule an uplink. A common execution loop coordinates device activities so that transmissions and receive windows across nodes share one time reference.
+
+When paused, the engine stops advancing its clock and retains queued operations. Before removing the next event, the loop checks the current state even if it has just finished waiting. This prevents a scheduled operation from starting after the pause takes effect. When execution resumes, the engine reactivates the clock and continues from the state preserved during the pause.
+
+The engine accepts a stop command while running or paused. It signals the execution loop to terminate, closes the gateway adapters, waits for associated communication tasks to finish and publishes the stop event. The current state constrains transitions. For instance, resume is valid when paused. The backend coordinates commands at the application level and the engine enforces its lifecycle rules~\cite{lwn-v2}.
+
+\section{Event model and time management}
+
+The engine models network evolution as a sequence of discrete events. A scheduled event specifies an operation and a simulated time, such as the start of an uplink or the end of a transmission. Processing an event can change network state and create further operations. For example, at the start of a transmission the engine records it as ongoing and schedules its completion based on airtime. The history documents executed operations and their outcomes.
+
+\subsection{Scheduler and event ordering}
+
+The \emph{scheduler} maintains a priority queue implemented as a binary \emph{heap}. Simulated time is the primary ordering key. For equal timestamps, the lexicographically smaller event identifier takes precedence. An index by identifier locates queued events for cancellation~\cite{lwn-v2}.
+
+The execution loop examines the first event in the queue and waits for the clock to reach its scheduled time. Scheduling an earlier event or changing the execution state can wake the loop to reassess the queue. Before removing an event, the engine checks that the simulation is still running and the first event is due. If an operation at \(6\,\mathrm{s}\) enters the queue while the loop is waiting for one at \(8\,\mathrm{s}\), the loop recalculates the wait based on the new head.
+
+The scheduled timestamp serves as the time reference for events produced during processing. Even if the host processes an event slightly late, the resulting records can still carry the time specified by the model.
+
+\subsection{Simulated time, speed and reproducibility}
+
+Simulated time measures scenario progress since startup. In an interactive simulation, a speed factor \(v\) determines how fast the clock advances relative to elapsed host time. At constant speed, a simulated interval \(\Delta t_{\mathrm{sim}}\) corresponds to a nominal real wait of \(\Delta t_{\mathrm{sim}}/v\). At \(2\times\), an event due in six simulated seconds should occur after roughly three real seconds. A speed change preserves accumulated time and applies the new factor to the next interval. External transports constrain speed to \(1\times\) because connected systems run on their own clocks~\cite{lwn-v2}.
+
+In tests, a manual clock can advance in increments chosen for each scenario, for example to the instant a receive window opens. The \emph{seed} controls pseudorandom choices. When several devices are active, one such choice spreads their first transmissions over their respective sending intervals to avoid an artificial burst at time zero. Event identifiers are generated separately from the seeded generator. Since the scheduler uses identifiers to break ties, two runs with the same seed may process simultaneous events in different orders. External gateways or servers also influence message arrival times.
+
+\section{Modeling devices and sessions}
+
+The engine registry associates each device with a scenario configuration and an operational session. The configuration supplies initial values such as activation mode, class and radio parameters. The session tracks evolving values, including address, available keys, frame counters, current data rate and pending requests. This lets previous exchanges affect later events. A session data rate change, for example, can affect the next transmission~\cite{lwn-v2}.
+
+\subsection{Activation, state and counters}
+
+For an ABP device, the engine initializes the session with the configured address and keys and treats it as active from the outset. An OTAA device must complete the join procedure before sending LoRaWAN data. When processing a join request, the engine updates DevNonce, starts transmission and records a pending attempt that links the request to later operations.
+
+In an internal scenario, if a simulated gateway receives the request, the engine can complete activation during a receive window, assign an address and derive session keys. When forwarding to an external network server, the engine waits for the corresponding \emph{Join-Accept}. The response must match a pending attempt and be decodable with the device key. Once accepted, it provides the information needed to set the address, derive session keys and update reception parameters. The engine can then schedule the first application uplink~\cite{lwn-v2}.
+
+Uplink and downlink frame counters are independent. Each new uplink advances the uplink counter. When retransmitting the same message, the engine retains a reference to the pending uplink and reuses its counter. This distinguishes a retry from a new application transmission. Session state also allows the engine to detect an unexpected counter for the message under examination.
+
+\subsection{Uplinks, downlinks and MAC commands}
+
+The engine schedules uplinks according to the device's sending interval or on request during execution. It derives transmission parameters from session state and uses the radio model to evaluate the outcome. For confirmed uplinks it retains the information needed to match an ACK with the pending message and handle retries.
+
+Downlink opportunities depend on class. Class A can receive a queued downlink in RX1 or RX2 after an uplink. The Class B model provides opportunities associated with \emph{ping slots}. The Class C model can schedule a downlink without waiting for another uplink. The engine records delivery outcomes so that users can distinguish queueing from reception~\cite{lwn-v2}.
+
+MAC commands can change session parameters for subsequent exchanges. A receive window command may, for instance, change RX2 radio settings. For external downlinks, the engine extracts commands from frame options or the control payload, checks supported commands and prepares responses for later uplinks. These session operations explain how a device reacts to a message. The next section examines whether it can receive one.
+
+\section{Radio model and propagation}
+
+For each uplink, the engine identifies candidate virtual gateways, estimates link quality and computes channel occupancy time. It evaluates the outcome when the scheduler processes transmission completion~\cite{lwn-v2}.
+
+\subsection{Coverage, RSSI and SNR}
+
+The engine selects active virtual gateways within the device's configured range using geographic distance. It then estimates received power from the closest candidate, taking elevation differences into account. The engine estimates free-space path loss using the expression
+\[
+L_{\mathrm{dB}} = 32.44 + 20\log_{10}\!\left(\frac{f}{1\,\mathrm{MHz}}\right)
+ + 20\log_{10}\!\left(\frac{d}{1\,\mathrm{km}}\right),
+\]
+where \(f\) is the frequency and \(d\) is the distance, with a minimum value of one meter. Subtracting path loss from transmit power gives RSSI in dBm. Subtracting the fixed noise level of \(-120\,\mathrm{dBm}\) from RSSI gives SNR in dB. With no candidate gateway, the engine records conventional values of \(-120\,\mathrm{dBm}\) and \(-30\,\mathrm{dB}\) to indicate the absence of a link. With candidates, the estimate applies to the transmission and is reported for every candidate gateway that receives it. Free-space propagation excludes obstacles, vegetation and reflections~\cite{lwn-v2}.
+
+\subsection{Airtime, collisions and losses}
+
+The engine calculates \emph{airtime} from the symbol duration introduced in Section~\ref{sec:lora-radio} and the estimated symbol count for the preamble and frame. Adding airtime to the start time gives the completion time. The transmission remains active throughout that interval.
+
+The engine marks two transmissions as colliding when they overlap in time, use the same frequency, bandwidth and spreading factor, and share at least one candidate gateway. A collision affects the transmission as a whole. This rule excludes interference across spreading factors and capture of the stronger overlapping signal.
+
+At completion the engine checks, in order, for the absence of candidate gateways, a collision and an SNR below the spreading factor threshold. Within a band above the threshold it may introduce random loss, with probability decreasing as SNR margin increases. Success generates one reception event per candidate gateway. On loss, the engine records the detected cause~\cite{lwn-v2}.
+
+Figure~\ref{fig:collisione-tempo} shows how two transmission start events can lead to simultaneous channel occupancy for part of their airtime.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[>=Stealth,font=\small,
+    blocco/.style={draw,rounded corners=2pt,align=center,inner sep=5pt},
+    nota/.style={font=\footnotesize,fill=white,inner sep=2pt}]
+
+    \node[anchor=east] at (0,1.7) {Node A};
+    \node[anchor=east] at (0,.8) {Node B};
+    \filldraw[fill=black!12] (.3,1.45) rectangle (5.7,1.95);
+    \filldraw[fill=black!12] (4.1,.55) rectangle (8.5,1.05);
+    \filldraw[fill=black!40] (4.1,1.45) rectangle (5.7,1.95);
+    \filldraw[fill=black!40] (4.1,.55) rectangle (5.7,1.05);
+    \draw[densely dashed] (4.1,.25) -- (4.1,2.1);
+    \draw[densely dashed] (5.7,.25) -- (5.7,2.1);
+    \node[above] at (4.9,2.1) {Overlap};
+    \draw[->] (.1,.16) -- (9.1,.16) node[below left]{Simulated time};
+  \end{tikzpicture}
+  \caption{A modeled collision at equal frequency, bandwidth and spreading factor with at least one shared gateway. Bars represent transmission intervals. The dark segment shows when both nodes occupy the channel. Author's illustration.}
+  \label{fig:collisione-tempo}
+\end{figure}
+
+\subsection{Channels and regional plans}
+
+The regional plan supplies default channels and maps the data rate to modulation settings, including spreading factor and bandwidth. The engine uses the session data rate and, where applicable, accounts for channels added or disabled during network exchanges. It selects a channel using the frame counter modulo the number of channels in the chosen list. The selected frequency affects both the estimated path loss and whether transmissions meet the collision criterion~\cite{lwn-v2}.
+
+\section{RAW LoRa and LoRaWAN traffic}
+
+The engine represents a radio transmission by its bytes and physical parameters, including frequency, bandwidth and spreading factor. Two processing paths share this representation. LoRaWAN treats the bytes as a protocol frame in the context of a device session. RAW LoRa treats them as opaque data whose meaning depends on the originating application~\cite{lwn-v2}.
+
+\subsection{Transmission, reception and frame classification}
+
+Device configuration separates the transmission protocol from the reception mode. A RAW LoRa node transmits payload bytes without joining. For a LoRaWAN node the engine constructs a frame using the information required by the message type. A data uplink, for example, uses the session address, counter and keys.
+
+On reception, an explicit protocol indication can determine the processing path. When gateway transport supplies a packet without this information, classification can use the destination device's mode if the device is known. LoRaWAN mode requires the decoder to recognize the frame structure. RAW LoRa mode preserves the byte sequence. Automatic mode first attempts structural LoRaWAN decoding and treats nonempty content that fails this structural test as raw data~\cite{lwn-v2}.
+
+Structural recognition determines subsequent processing. Acceptance of a LoRaWAN frame also requires message-specific checks such as session matching and message integrity code (MIC) verification. If these checks fail, the engine rejects the LoRaWAN frame without reclassifying it as RAW LoRa. A RAW LoRa frame arriving from an external transport without a device reference can be recorded among gateway events, with its content available in hexadecimal.
+
+Figure~\ref{fig:classificazione-auto} traces a packet in automatic mode until the engine determines how to handle it.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[>=Stealth,font=\small,
+    blocco/.style={draw,rounded corners=2pt,align=center,inner sep=5pt},
+    nota/.style={font=\footnotesize,fill=white,inner sep=2pt}]
+
+    \node[blocco] (a) at (0,0) {Does the packet fit the LoRaWAN frame format?};
+    \node[blocco] (b) at (-3,-1.7) {Record bytes\\as RAW LoRa};
+    \node[blocco] (c) at (2.5,-1.7) {Does the frame pass\\LoRaWAN checks?};
+    \node[blocco] (d) at (.25,-3.45) {Reject frame};
+    \node[blocco] (e) at (4.4,-3.45) {Process in the\\LoRaWAN stack};
+    \draw[->] (a.south) -- (b.north) node[pos=.52,nota]{No};
+    \draw[->] (a.south) -- (c.north) node[pos=.52,nota]{Yes};
+    \draw[->] (c.south) -- (d.north) node[midway,nota]{No};
+    \draw[->] (c.south) -- (e.north) node[midway,nota]{Yes};
+  \end{tikzpicture}
+  \caption{Automatic reception of a nonempty packet with no protocol indication. A recognized LoRaWAN frame follows the protocol checks even if they lead to rejection. Author's illustration.}
+  \label{fig:classificazione-auto}
+\end{figure}
+
+\subsection{Payload handling and decoding}
+
+The simulator distinguishes input representation from payload interpretation. It converts text to UTF-8 bytes. If the user selects Base64, the engine recovers the bytes from the encoded representation. These bytes form the transmitted content regardless of how the logs display them.
+
+Users can supply a JavaScript codec with a \texttt{decodeUplink} function to interpret a LoRaWAN application uplink. The engine passes the decrypted bytes and application port to the function, which can return structured data such as a measurement derived from two bytes. The result appears in the corresponding history event. The script runs under a time limit and the event records decoding errors. Reception and application decoding have separate outcomes~\cite{lwn-v2}.
+
+\section{Integration with gateways and external systems}
+
+Gateway adapters connect engine events to external packets. The simulator can forward receptions from its virtual gateways or exchange datagrams with an external packet forwarder. Both paths use Semtech UDP but assign different roles to the simulator~\cite{lwn-v2}.
+
+\subsection{Virtual gateways and Semtech UDP transport}
+
+For a virtual gateway connected to a bridge, the adapter acts as the simulated gateway's packet forwarder. When the radio model records reception, the adapter can send a \texttt{PUSH\_DATA} datagram containing frame bytes and reception metadata such as frequency, data rate and estimated RSSI and SNR. Each gateway identifies itself by its EUI. Periodic \texttt{PULL\_DATA} messages keep the return path available. Transmission requests arrive as \texttt{PULL\_RESP} and the adapter replies with \texttt{TX\_ACK}. This reports the outcome of the request at gateway level. Any acknowledgment from the device belongs to the LoRaWAN exchange~\cite{semtech-udp-forwarder,lwn-v2}.
+
+For a gateway configured as \emph{Real}, the backend provides a UDP listener for datagrams from an external packet forwarder. The engine associates traffic with the configured gateway and can use the same connection for downlink requests. The listener port is the destination for traffic entering the simulator. The bridge address and port identify the external service to which virtual gateways send packets~\cite{lwn-v2}.
+
+\subsection{Gateway Bridge and ChirpStack interoperability}
+
+ChirpStack Gateway Bridge translates packet forwarder messages into a common ChirpStack format and can exchange them with the network server over MQTT. The engine generates a frame and simulates reception, the virtual gateway forwards it via Semtech UDP and the bridge makes it available to the server. In the reverse direction, the bridge translates server transmission requests into datagrams for the virtual gateway. The engine can then process the response as a downlink using the session handling path described earlier~\cite{chirpstack-gateway-bridge,lwn-v2}.
+
+OTAA illustrates these roles. The simulated node transmits a join request. ChirpStack, where the device must already be configured, checks the request and may send a \emph{Join-Accept} through the bridge. The engine processes the response, updates the session and can schedule an application uplink. Both ends operate in real time. Since the radio path is simulated, the tests in Chapter~\ref{chap:5} evaluate software interoperability and protocol behavior in the selected configurations.
